@@ -141,6 +141,55 @@ describe("Symbol service and picker lifetimes", () => {
     expect(a.getCursorBufferPosition().toArray()).toEqual([0, 1]);
   });
 
+  it("restores both scroll offsets, the selection and folds when cancelling quick jump", async () => {
+    lumine.config.set("symbol.quickJumpToFileSymbol", true);
+    const payload = provider(() => [{ name: "Distant symbol", position: [180, 0] }]);
+    provide("document", payload);
+    main.service.setDocumentSource(a, payload.packageName);
+    select(a);
+    const element = a.getElement();
+    const component = element.getComponent();
+    element.setUpdatedSynchronously(false);
+    element.style.height = "500px";
+    element.style.width = "800px";
+    a.setSoftWrapped(false);
+    a.setText(Array.from({ length: 240 }, () => "text ".repeat(100)).join("\n"));
+    a.setSelectedBufferRange(
+      [
+        [10, 1],
+        [10, 4],
+      ],
+      { reversed: true, autoscroll: false },
+    );
+    a.foldBufferRange([
+      [9, 0],
+      [13, 0],
+    ]);
+    component.updateSync();
+    element.setScrollTop(component.pixelPositionAfterBlocksForRow(100) + 2.5);
+    element.setScrollLeft(120.5);
+    component.updateSync();
+    const originalRange = a.getSelectedBufferRange();
+    const originalTop = element.getScrollTop();
+    const originalLeft = element.getScrollLeft();
+
+    const view = main.createFileView();
+    await view.toggle("", a);
+    await choices(view, "Distant symbol");
+    component.updateSync();
+    expect(a.getCursorBufferPosition()).toEqual([180, 0]);
+    expect(element.getScrollTop()).toBeGreaterThan(originalTop);
+    expect(element.getScrollLeft()).toBeLessThan(originalLeft);
+
+    await view.cancel();
+    component.updateSync();
+    expect(a.getSelectedBufferRange()).toEqual(originalRange);
+    expect(a.getLastSelection().isReversed()).toBe(true);
+    expect(a.isFoldedAtBufferRow(9)).toBe(true);
+    expect(element.getScrollTop()).toBeCloseTo(originalTop, 5);
+    expect(element.getScrollLeft()).toBeCloseTo(originalLeft, 5);
+  });
+
   it("opens a confirmed file symbol in its captured source after another editor activates", async () => {
     const payload = provider();
     provide("document", payload);
