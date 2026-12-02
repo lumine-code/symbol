@@ -1,5 +1,31 @@
 const fs = require("fs");
 const path = require("path");
+const { badge } = require("../lib/util");
+
+describe("Symbol category badge colors", () => {
+  it("keeps the existing palette for category names and UTF-16 labels", () => {
+    const examples = [
+      ["", "0"],
+      ["fn", "8"],
+      ["tag", "b"],
+      ["type", "3"],
+      ["class", "e"],
+      ["method", "c"],
+      ["parameter", "c"],
+      ["Żółć", "2"],
+      ["🧪", "c"],
+      ["x\uD800y", "2"],
+      ["\u0100", "7"],
+      ["\0", "7"],
+    ];
+    for (const [label, variant] of examples) {
+      expect(badge(label, { variant: true }).classList.contains(`symbol-badge-variant-${variant}`))
+        .withContext(JSON.stringify(label))
+        .toBeTrue();
+    }
+    expect(badge("class").classList.contains("symbol-badge-variant-e")).toBeFalse();
+  });
+});
 
 function rgb(color) {
   const context = document.createElement("canvas").getContext("2d");

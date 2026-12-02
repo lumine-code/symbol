@@ -152,8 +152,7 @@
     }
   },
   "dependencies": {
-    "@lumine-code/fs-plus": "github:lumine-code/fs-plus#a9197ea2f0c596c0389829ec43f86c68eea0f29f",
-    "murmurhash-js": "^1.0.0"
+    "@lumine-code/fs-plus": "github:lumine-code/fs-plus#a9197ea2f0c596c0389829ec43f86c68eea0f29f"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
