@@ -1,10 +1,12 @@
+const path = require("node:path");
+
 describe("Return from a definition after its provider disappears", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
     await lumine.packages.activatePackage("language-text");
   });
 
-  let main, editor, provider;
+  let main, editor, provider, definitionPosition;
   async function waitForPosition(row, column) {
     const deadline = Date.now() + 1000;
     while (!editor.getCursorBufferPosition().isEqual([row, column]) && Date.now() < deadline)
@@ -21,11 +23,12 @@ describe("Return from a definition after its provider disappears", () => {
     editor = await lumine.workspace.open();
     editor.setText("call\nline\nline\ndefinition\n");
     editor.setCursorBufferPosition([0, 2]);
+    definitionPosition = [3, 0];
     provider = lumine.packages.serviceHub.provide("symbol.definition-provider", "1.0.0", {
       name: "Owned Definition",
       packageName: "owned-definition",
       canProvideDefinitions: () => true,
-      getDefinitions: () => [{ name: "definition", position: [3, 0] }],
+      getDefinitions: () => [{ name: "definition", position: definitionPosition }],
     });
     await lumine.commands.dispatch(editor.getElement(), "symbol:go-to-definition");
     await waitForPosition(3, 0);
@@ -105,6 +108,49 @@ describe("Return from a definition after its provider disappears", () => {
       await older;
     }
     expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
+  });
+
+  it("keeps a newer in-editor definition jump when an older return to a closed file resumes", async () => {
+    const workspace = lumine.workspace;
+    const closedFile = path.join(__dirname, "fixtures", "js", "sample.js");
+    main.stack.push({ file: closedFile, position: { row: 1, column: 0 } });
+    const started = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    const open = workspace.open.bind(workspace);
+    const requests = spyOn(workspace, "open").and.callFake(async (target, options) => {
+      if (target === closedFile) {
+        started.resolve();
+        await gate.promise;
+      }
+      return open(target, options);
+    });
+
+    const older = lumine.commands.dispatch(editor.getElement(), "symbol:return-from-definition");
+    try {
+      await Promise.race([
+        started.promise,
+        Promise.resolve(older).then(() => {
+          throw new Error("Return finished before reaching the held workspace open");
+        }),
+      ]);
+      definitionPosition = [2, 1];
+      await lumine.commands.dispatch(editor.getElement(), "symbol:go-to-definition");
+      expect(editor.getCursorBufferPosition()).toEqual([2, 1]);
+      expect(requests).toHaveBeenCalledTimes(1);
+      expect(requests.calls.mostRecent().args[1].signal.aborted).toBeTrue();
+    } finally {
+      gate.resolve();
+      await older;
+    }
+
+    expect(workspace.getActivePaneItem()).toBe(editor);
+    expect(editor.getCursorBufferPosition()).toEqual([2, 1]);
+    expect(
+      workspace.getTextEditors().some((candidate) => candidate.getPath() === closedFile),
+    ).toBeFalse();
+    expect(main.stack.length).toBe(2);
+    expect(main.stack.at(-1).editorRef.deref()).toBe(editor);
+    expect(main.stack.at(-1).position).toEqual([3, 0]);
   });
 
   it("returns to the exact previous editor after it moves to an auxiliary window", async () => {
