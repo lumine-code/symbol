@@ -59,4 +59,76 @@ describe("Return from a definition after its provider disappears", () => {
     expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
     expect(main.stack.length).toBe(0);
   });
+
+  it("keeps the newest return position when an older open resumes last", async () => {
+    const workspace = lumine.workspace;
+    main.stack.push({
+      editorId: editor.id,
+      editorRef: new WeakRef(editor),
+      position: { row: 2, column: 1 },
+    });
+    const started = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    const open = workspace.open.bind(workspace);
+    let first = true;
+    const requests = spyOn(workspace, "open").and.callFake(async (target, options) => {
+      if (first) {
+        first = false;
+        started.resolve();
+        await gate.promise;
+      }
+      return open(target, options);
+    });
+    const goBack = () =>
+      lumine.commands.dispatch(editor.getElement(), "symbol:return-from-definition");
+
+    const older = goBack();
+    try {
+      await Promise.race([
+        started.promise,
+        Promise.resolve(older).then(() => {
+          throw new Error("Return finished before reaching the held workspace open");
+        }),
+      ]);
+      await goBack();
+      expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
+      expect(main.stack.length).toBe(0);
+      const [[olderTarget, olderOptions], [newerTarget, newerOptions]] = requests.calls.allArgs();
+      expect(olderTarget).toBe(editor);
+      expect(newerTarget).toBe(editor);
+      expect(olderOptions.initialLine).toBe(2);
+      expect(olderOptions.signal?.aborted).toBeTrue();
+      expect(newerOptions.initialLine).toBe(0);
+      expect(newerOptions.signal?.aborted).toBeFalse();
+    } finally {
+      gate.resolve();
+      await older;
+    }
+    expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
+  });
+
+  it("returns to the exact previous editor after it moves to an auxiliary window", async () => {
+    const workspace = lumine.workspace;
+    const sourcePane = workspace.paneForItem(editor);
+    const otherEditor = await workspace.open(null, { pane: sourcePane });
+    otherEditor.setText("stay here");
+    otherEditor.setCursorBufferPosition([0, 1]);
+    const extra = await workspace.openEditorWindow({ show: false });
+    const destination = extra.getEditorContainer().getActivePane();
+    try {
+      await workspace.movePaneItem(editor, { targetPane: destination });
+      const open = spyOn(workspace, "open").and.callThrough();
+
+      await lumine.commands.dispatch(otherEditor.getElement(), "symbol:return-from-definition");
+
+      expect(open.calls.mostRecent().args[0]).toBe(editor);
+      expect(workspace.paneForItem(editor)).toBe(destination);
+      expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
+      expect(otherEditor.getCursorBufferPosition()).toEqual([0, 1]);
+      expect(main.stack.length).toBe(0);
+    } finally {
+      await workspace.discardEditorWindows();
+      otherEditor.destroy();
+    }
+  });
 });

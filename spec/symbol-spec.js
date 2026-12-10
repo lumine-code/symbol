@@ -779,9 +779,9 @@ describe("symbol", () => {
         expect(getEditor()).toBe(editor);
 
         expect(getEditor().getCursorBufferPosition()).toEqual([2, 0]);
-        lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
+        await lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        await conditionPromise(() => SymbolListView.prototype.moveToPosition.calls.count() === 2);
+        expect(SymbolListView.prototype.moveToPosition).toHaveBeenCalledTimes(1);
         expect(getEditor().getCursorBufferPosition()).toEqual([6, 24]);
       });
     });
@@ -815,17 +815,20 @@ describe("symbol", () => {
 
         expect(getEditor().getCursorBufferPosition()).toEqual([2, 0]);
         const reopen = spyOn(lumine.workspace, "open").and.callThrough();
-        lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
+        await lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        await conditionPromise(() => SymbolListView.prototype.moveToPosition.calls.count() === 2);
-
-        expect(reopen.calls.mostRecent().args[0]).toBe(editor);
-        expect(reopen.calls.mostRecent().args[1]).toEqual({ searchAllPanes: true });
+        expect(SymbolListView.prototype.moveToPosition).toHaveBeenCalledTimes(1);
+        const [target, options] = reopen.calls.mostRecent().args;
+        expect(target).toBe(editor);
+        expect(options.searchAllPanes).toBeTrue();
+        expect(options.initialLine).toBe(6);
+        expect(options.initialColumn).toBe(24);
+        expect(options.signal?.aborted).toBeFalse();
         expect(getEditor()).toBe(editor);
         expect(getEditor().getCursorBufferPosition()).toEqual([6, 24]);
       });
 
-      it("returns to a different file when the file was already open", async () => {
+      it("returns to the saved file after its previous editor has closed", async () => {
         editor.setCursorBufferPosition([6, 24]);
         editor = lumine.workspace.getActiveTextEditor();
         spyOn(SymbolListView.prototype, "moveToPosition").and.callThrough();
@@ -838,12 +841,12 @@ describe("symbol", () => {
         expect(getEditor()).not.toBe(editor);
         let editorPath = editor.getPath();
         let editorId = editor.id;
-        lumine.workspace.getActivePane().destroyItem(editor);
+        await lumine.workspace.getActivePane().destroyItem(editor);
 
         expect(getEditor().getCursorBufferPosition()).toEqual([2, 0]);
-        lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
+        await lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        await conditionPromise(() => SymbolListView.prototype.moveToPosition.calls.count() === 2);
+        expect(SymbolListView.prototype.moveToPosition).toHaveBeenCalledTimes(1);
 
         // Make sure this is a different instance of TextEditor for the same
         // path.
