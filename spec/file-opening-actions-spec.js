@@ -15,14 +15,14 @@ describe("symbol file opening actions", () => {
   beforeEach(async () => {
     jasmine.useRealClock();
     jasmine.attachToDOM(lumine.workspace.getElement());
-    await lumine.packages.activatePackage("symbol");
+    const main = (await lumine.packages.activatePackage("symbol")).mainModule;
     external = (await lumine.packages.activatePackage("open-external")).mainModule;
     source = await lumine.workspace.open(filename, { opener: "text-editor" });
     pane = lumine.workspace.getActivePane().splitRight();
     pane.activate();
     stack = [];
     const SymbolListView = require("../lib/symbol-list-view");
-    view = new SymbolListView(stack, {});
+    view = new SymbolListView(stack, {}, main.windowState().symbolListOptions);
     view.getSourceEditor = () => source;
     leases = new CompositeDisposable();
     await view.updateView({ items: [tag] });
@@ -58,14 +58,7 @@ describe("symbol file opening actions", () => {
   it("passes the file, symbol position and captured pane to Launcher", async () => {
     await lumine.packages.deactivatePackage("launcher");
     const choose = jasmine.createSpy("choose symbol opener");
-    leases.add(
-      lumine.commands.add("lumine-workspace", {
-        "launcher:open": (event) => {
-          event.stopPropagation();
-          choose(event.detail);
-        },
-      }),
-    );
+    leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: choose }));
     expect((await click({ altKey: true })).status).toBe("success");
     expect(choose).toHaveBeenCalledOnceWith({
       path: filename,
@@ -73,6 +66,30 @@ describe("symbol file opening actions", () => {
       initialLine: 2,
       initialColumn: 1,
     });
+  });
+
+  it("uses a replacement Launcher provider for an already open symbol list", async () => {
+    await lumine.packages.deactivatePackage("launcher");
+    const old = jasmine.createSpy("old Launcher provider");
+    const open = jasmine.createSpy("replacement Launcher provider");
+    const previous = lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: old });
+    const current = lumine.packages.serviceHub.provide("launcher", "1.0.0", { open });
+    leases.add(previous, current);
+    previous.dispose();
+
+    await view.performFileAction(tag, "with");
+    expect(open).toHaveBeenCalledOnceWith({
+      path: filename,
+      pane,
+      initialLine: 2,
+      initialColumn: 1,
+    });
+    expect(old).not.toHaveBeenCalled();
+
+    current.dispose();
+    await expectAsync(view.performFileAction(tag, "with")).toBeRejectedWithError(
+      "The Launcher package is not available.",
+    );
   });
 
   for (const modifiers of [{ shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {
