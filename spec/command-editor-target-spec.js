@@ -69,6 +69,8 @@ describe("Symbol command editor targets", () => {
     if (lumine.packages.isPackageLoaded("symbol")) await lumine.packages.unloadPackage("symbol");
     first?.destroy();
     second?.destroy();
+    for (const editor of lumine.workspace.getTextEditors())
+      if (path.dirname(editor.getPath() ?? "") === scratch) editor.destroy();
     lumine.project.setPaths([]);
     await lumine.fileWatchClient.settlePendingTeardown();
     if (path.dirname(fs.realpathSync.native(scratch)) !== temporary)
@@ -105,9 +107,123 @@ describe("Symbol command editor targets", () => {
     expect(calls.calls.mostRecent().args[0]).toBe(second);
     const destination = lumine.workspace.getActiveTextEditor();
     expect(destination.getPath()).toBe(second.getPath());
+    expect(lumine.workspace.paneForItem(destination)).toBe(lumine.workspace.paneForItem(second));
     expect(destination.getCursorBufferPosition()).toEqual([3, 0]);
     expect(first.getCursorBufferPosition()).toEqual([0, 0]);
     expect(main.stack[0].editorId).toBe(second.id);
+  });
+
+  it("keeps the original pane and cursor in history when focus moves during lookup", async () => {
+    const sourcePane = lumine.workspace.paneForItem(first);
+    const otherPane = lumine.workspace.paneForItem(second);
+    const target = path.join(scratch, "destination.txt");
+    fs.writeFileSync(target, "definition\nbody\n");
+    first.setCursorBufferPosition([1, 1]);
+    const entered = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    leases[1].dispose();
+    leases.push(
+      lumine.packages.serviceHub.provide("symbol.definition-provider", "1.0.0", {
+        name: "Deferred definitions",
+        packageName: "deferred-definitions",
+        canProvideDefinitions: () => true,
+        getDefinitions: () => {
+          entered.resolve();
+          return gate.promise;
+        },
+      }),
+    );
+    const pending = lumine.commands.dispatch(first.getElement(), "symbol:go-to-definition");
+    await entered.promise;
+    otherPane.activate();
+    first.setCursorBufferPosition([2, 1]);
+    gate.resolve([{ name: "definition", path: target, position: [1, 1] }]);
+    await pending;
+    await conditionPromise(() => main.stack.length === 1);
+
+    const destination = lumine.workspace.getActiveTextEditor();
+    expect(destination.getPath()).toBe(target);
+    expect(lumine.workspace.paneForItem(destination)).toBe(sourcePane);
+    expect(destination.getCursorBufferPosition()).toEqual([1, 1]);
+    expect(main.stack[0].editorId).toBe(first.id);
+    expect(main.stack[0].position).toEqual([1, 1]);
+  });
+
+  it("does not commit a superseded definition after its cell reveal finishes", async () => {
+    const sourcePane = lumine.workspace.paneForItem(first);
+    const target = path.join(scratch, "cell.txt");
+    fs.writeFileSync(target, "definition\nbody\n");
+    const targetEditor = await lumine.workspace.open(target, {
+      pane: sourcePane,
+      activateItem: false,
+    });
+    const entered = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    targetEditor.revealCell = async (_index, _position, options) => {
+      entered.resolve(options);
+      await gate.promise;
+    };
+    leases[1].dispose();
+    leases.push(
+      lumine.packages.serviceHub.provide("symbol.definition-provider", "1.0.0", {
+        name: "Cell definitions",
+        packageName: "cell-definitions",
+        canProvideDefinitions: () => true,
+        getDefinitions: (editor) =>
+          editor === first
+            ? [{ name: "cell", path: target, position: [1, 0], cell: 1 }]
+            : [{ name: "definition", path: second.getPath(), position: [3, 0] }],
+      }),
+    );
+
+    const view = main.createGoToView();
+    const retired = view.populate(first);
+    try {
+      const { signal, pane } = await entered.promise;
+      expect(pane).toBe(sourcePane);
+      targetEditor.setCursorBufferPosition([0, 1]);
+      await view.populate(second);
+      expect(signal.aborted).toBeTrue();
+    } finally {
+      gate.resolve();
+      await retired;
+    }
+
+    expect(targetEditor.getCursorBufferPosition()).toEqual([0, 1]);
+    expect(lumine.workspace.getActiveTextEditor()).toBe(second);
+    expect(view.stack.map(({ editorId }) => editorId)).toEqual([second.id]);
+    expect(view.isVisible()).toBeFalse();
+  });
+
+  it("passes cancellation to a superseded workspace opening", async () => {
+    const workspace = lumine.workspace;
+    first.setCursorBufferPosition([0, 1]);
+    const open = workspace.open.bind(workspace);
+    const entered = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    spyOn(workspace, "open").and.callFake(async (target, options) => {
+      if (target === first.getPath()) {
+        entered.resolve(options);
+        await gate.promise;
+      }
+      return open(target, options);
+    });
+
+    const view = main.createGoToView();
+    const retired = view.populate(first);
+    try {
+      const { pane, signal } = await entered.promise;
+      expect(pane).toBe(workspace.paneForItem(first));
+      await view.populate(second);
+      expect(signal.aborted).toBeTrue();
+    } finally {
+      gate.resolve();
+      await retired;
+    }
+
+    expect(first.getCursorBufferPosition()).toEqual([0, 1]);
+    expect(workspace.getActiveTextEditor()).toBe(second);
+    expect(view.stack.map(({ editorId }) => editorId)).toEqual([second.id]);
   });
   it("keeps the ordinary active editor definition lookup", async () => {
     await lumine.commands.dispatch(first.getElement(), "symbol:go-to-definition");
