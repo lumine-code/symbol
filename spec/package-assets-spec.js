@@ -55,8 +55,10 @@ describe("symbol package assets", () => {
     ])
       expect(pkg.consumedServices[`symbol.${role}-provider`].versions["^1.0.0"]).toBe(method);
     expect(pkg.consumedServices.launcher.versions["^1.0.0"]).toBe("consumeLauncher");
+    expect(pkg.consumedServices["open-external"].versions["^1.0.0"]).toBe("consumeOpenExternal");
     expect(Object.keys(pkg.consumedServices)).toEqual([
       "launcher",
+      "open-external",
       "status-bar",
       "symbol.document-provider",
       "symbol.workspace-provider",

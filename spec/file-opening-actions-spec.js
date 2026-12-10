@@ -141,12 +141,65 @@ describe("symbol file opening actions", () => {
   it("routes system gestures to external handlers", async () => {
     const open = spyOn(external, "openExternal").and.resolveTo("");
     const show = spyOn(external, "showInFolder").and.resolveTo("");
+    const workspaceOpen = spyOn(lumine.workspace, "open");
     expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
     await view.updateView({ items: [tag] });
     await view.attach();
     expect((await click({ altKey: true, shiftKey: true })).status).toBe("success");
     expect(open).toHaveBeenCalledOnceWith(filename);
     expect(show).toHaveBeenCalledOnceWith(filename);
+    expect(workspaceOpen).not.toHaveBeenCalled();
+  });
+
+  it("keeps the captured path while resolving the current Open External provider", async () => {
+    await lumine.packages.deactivatePackage("open-external");
+    const hub = lumine.packages.serviceHub;
+    const olderOpen = jasmine.createSpy("older Open External provider");
+    const olderShow = jasmine.createSpy("older reveal provider");
+    const replacementOpen = jasmine.createSpy("replacement Open External provider");
+    const older = hub.provide("open-external", "1.0.0", {
+      openExternal: olderOpen,
+      showInFolder: olderShow,
+    });
+    leases.add(older);
+    const { promise, resolve } = Promise.withResolvers();
+    const stat = spyOn(require("node:fs").promises, "stat").and.returnValue(promise);
+    const opening = view.performFileAction({ name: tag.name, position: tag.position }, "external");
+    expect(stat).toHaveBeenCalledOnceWith(filename);
+    view.getSourceEditor = () => null;
+
+    const replacement = hub.provide("open-external", "1.0.0", { openExternal: replacementOpen });
+    leases.add(replacement);
+    resolve({ isFile: () => true });
+    await opening;
+    expect(replacementOpen).toHaveBeenCalledOnceWith(filename);
+    expect(olderOpen).not.toHaveBeenCalled();
+
+    replacement.dispose();
+    await view.performFileAction(tag, "show");
+    expect(olderShow).toHaveBeenCalledOnceWith(filename);
+
+    older.dispose();
+    const command = "symbol:open-selected-external";
+    expect((await view.selectList.getActionAvailability(command)).status).toBe("available");
+    await expectAsync(view.selectList.runAction(command)).toBeRejectedWithError(
+      "The Open External service is not available.",
+    );
+    expect(olderOpen).not.toHaveBeenCalled();
+    expect(replacementOpen).toHaveBeenCalledOnceWith(filename);
+  });
+
+  it("drops a system action if its captured pane closes during file validation", async () => {
+    const open = spyOn(external, "openExternal").and.resolveTo("");
+    const { promise, resolve } = Promise.withResolvers();
+    spyOn(require("node:fs").promises, "stat").and.returnValue(promise);
+    const opening = view.performFileAction(tag, "external");
+    await pane.destroy();
+    expect(pane.isDestroyed()).toBe(true);
+    resolve({ isFile: () => true });
+
+    await opening;
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("retains virtual notebook navigation and does not stat its URI as a local file target", async () => {
@@ -206,8 +259,10 @@ describe("symbol file opening actions", () => {
       ["alt-enter", "symbol:open-selected-with"],
       ["ctrl-alt-enter", "symbol:open-selected-external"],
       ["alt-shift-enter", "symbol:show-selected-in-folder"],
-    ])
+    ]) {
       expect(lumine.keymaps.findKeyBindings({ target, keystrokes })[0]?.command).toBe(command);
+      expect(lumine.commands.canDispatch(source.getElement(), command)).toBe(false);
+    }
     for (const keystrokes of ["shift-enter", "ctrl-shift-enter"])
       expect(
         lumine.keymaps

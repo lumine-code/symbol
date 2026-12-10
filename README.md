@@ -74,6 +74,7 @@ Selection-based query prefills use only the last selection, require one buffer l
 ## Services
 
 - `launcher`: consumed to choose an opener for a symbol's local file.
+- `open-external`: consumed to open a symbol's local file in its default application or reveal it in the file manager.
 - [`symbol.document-provider`](docs/symbol.document-provider.md): consumed to obtain symbols for the current buffer.
 - [`symbol.workspace-provider`](docs/symbol.workspace-provider.md): consumed to search active language backends.
 - [`symbol.definition-provider`](docs/symbol.definition-provider.md): consumed to resolve definitions.

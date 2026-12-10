@@ -135,6 +135,11 @@
         "^1.0.0": "consumeLauncher"
       }
     },
+    "open-external": {
+      "versions": {
+        "^1.0.0": "consumeOpenExternal"
+      }
+    },
     "status-bar": {
       "versions": {
         "^2.0.0": "consumeStatusBar"
