@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { Range } = require("lumine");
 
 beforeEach(() => {
   for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
@@ -111,6 +112,83 @@ describe("Symbol command editor targets", () => {
     expect(destination.getCursorBufferPosition()).toEqual([3, 0]);
     expect(first.getCursorBufferPosition()).toEqual([0, 0]);
     expect(main.stack[0].editorId).toBe(second.id);
+  });
+
+  for (const phase of ["canProvideDefinitions", "getDefinitions"]) {
+    it(`cancels only the superseded hyperclick during ${phase}`, async () => {
+      leases[1].dispose();
+      const stalled = Promise.withResolvers();
+      const entered = Promise.withResolvers();
+      const sibling = Promise.withResolvers();
+      const siblingEntered = Promise.withResolvers();
+      const hold = jasmine.createSpy(phase).and.callFake((_editor, { signal }) => {
+        if (hold.calls.count() === 1) {
+          entered.resolve(signal);
+          return stalled.promise;
+        }
+        siblingEntered.resolve(signal);
+        return sibling.promise;
+      });
+      const definitions = [{ name: "definition", path: second.getPath(), position: [3, 0] }];
+      leases.push(
+        main.consumeDefinitionProvider({
+          name: "Deferred definitions",
+          packageName: "deferred-definitions",
+          canProvideDefinitions: () => true,
+          getDefinitions: () => definitions,
+          [phase]: hold,
+        }),
+      );
+      const controller = new AbortController();
+      const provider = main.provideHyperclick();
+      const range = new Range([0, 0], [0, 4]);
+      const lookup = (signal) => provider.getSuggestionForWord(second, "call", range, { signal });
+      const pending = lookup(controller.signal);
+      const retiring = await entered.promise;
+      const live = lookup();
+      const retained = await siblingEntered.promise;
+      try {
+        controller.abort();
+        expect(retiring.aborted).toBeTrue();
+        expect(retained.aborted).toBeFalse();
+        expect(await pending).toBeUndefined();
+        expect(await lookup(controller.signal)).toBeUndefined();
+        expect(hold).toHaveBeenCalledTimes(2);
+        sibling.resolve(phase === "getDefinitions" ? definitions : true);
+        const suggestion = await live;
+        expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+        await suggestion.callback();
+        expect(second.getCursorBufferPosition()).toEqual([3, 0]);
+        expect(first.getCursorBufferPosition()).toEqual([0, 0]);
+        expect(main.registry.queries.size).toBe(0);
+      } finally {
+        stalled.reject(new Error("Late definition failure"));
+        sibling.resolve(null);
+      }
+    });
+  }
+
+  it("retires a hyperclick when the source has moved to another pane", async () => {
+    const suggestion = await main
+      .provideHyperclick()
+      .getSuggestionForWord(second, "call", new Range([0, 0], [0, 4]));
+    const pane = lumine.workspace.paneForItem(second);
+    pane.moveItemToPane(second, lumine.workspace.paneForItem(first));
+    await suggestion.callback();
+    expect(second.getCursorBufferPosition()).toEqual([0, 0]);
+    expect(main.stack).toEqual([]);
+  });
+
+  it("does not revive an offered definition after package reactivation", async () => {
+    const provider = main.provideHyperclick();
+    const range = new Range([0, 0], [0, 4]);
+    const suggestion = await provider.getSuggestionForWord(second, "call", range);
+    await lumine.packages.deactivatePackage("symbol");
+    main = (await lumine.packages.activatePackage("symbol")).mainModule;
+    await suggestion.callback();
+    expect(await provider.getSuggestionForWord(second, "call", range)).toBeUndefined();
+    expect(second.getCursorBufferPosition()).toEqual([0, 0]);
+    expect(main.stack).toEqual([]);
   });
 
   it("keeps the original pane and cursor in history when focus moves during lookup", async () => {

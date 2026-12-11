@@ -104,7 +104,10 @@ export interface WorkspaceSymbolProvider extends ProviderIdentity {
   onDidInvalidateWorkspaceSymbols?(callback: () => void): Disposable;
 }
 export interface DefinitionProvider extends ProviderIdentity {
-  canProvideDefinitions(editor: TextEditor): MaybePromise<boolean | number>;
+  canProvideDefinitions(
+    editor: TextEditor,
+    request?: { signal?: AbortSignal },
+  ): MaybePromise<boolean | number>;
   getDefinitions(
     editor: TextEditor,
     request: SymbolRequest & { range?: Range },

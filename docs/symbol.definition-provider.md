@@ -15,11 +15,11 @@ Declare `symbol.definition-provider` in `providedServices` at version `1.0.0` an
 
 ## Contract
 
-| Required member                   | Description                                                               |
-| --------------------------------- | ------------------------------------------------------------------------- |
-| `name`, `packageName`             | Human-readable provider name and the exact package name.                  |
-| `canProvideDefinitions(editor)`   | Boolean or numeric availability, optionally asynchronous.                 |
-| `getDefinitions(editor, request)` | Definition locations; request carries `range?`, `signal` and `timeoutMs`. |
+| Required member                          | Description                                                                                                    |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `name`, `packageName`                    | Human-readable provider name and the exact package name.                                                       |
+| `canProvideDefinitions(editor, request)` | Boolean or numeric availability, optionally asynchronous. Use `request.signal` to cancel an outstanding check. |
+| `getDefinitions(editor, request)`        | Definition locations; request carries `range?`, `signal` and `timeoutMs`.                                      |
 
 There are no optional provider members. Each location requires a display name and a position or range. Supply a destination path or URI for cross-document navigation; notebook cells retain their cell URI.
 
