@@ -95,6 +95,25 @@ describe("document source routing", () => {
     expect(syntax.getDocumentSymbols).not.toHaveBeenCalled();
   });
 
+  it("releases a cancelled cursor lookup without stopping the shared tree fetch", async () => {
+    const symbols = Promise.withResolvers();
+    semantic.getDocumentSymbols.and.returnValue(symbols.promise);
+    const tree = registry.getFileSymbolTree(editor);
+    await conditionPromise(() => semantic.getDocumentSymbols.calls.any());
+    const { signal } = semantic.getDocumentSymbols.calls.first().args[1];
+    const cursor = new AbortController();
+    const pending = registry.getFileSymbolPath(editor, [0, 0], { signal: cursor.signal });
+    cursor.abort();
+    try {
+      expect(await pending).toBeNull();
+      expect(signal.aborted).toBeFalse();
+    } finally {
+      symbols.resolve([{ name: "shared", position: [0, 0] }]);
+    }
+    expect((await tree)[0].name).toBe("shared");
+    expect(semantic.getDocumentSymbols).toHaveBeenCalledTimes(1);
+  });
+
   it("reuses each unchanged source snapshot and clears all snapshots on text edits", async () => {
     const first = await registry.getFileSymbols(editor);
     await registry.setDocumentSource(editor, "syntax");

@@ -123,8 +123,10 @@ describe("symbol registry", () => {
       },
       canProvideDefinitions: probe,
     });
-    expect(await registry.findDefinitions(editor)).toBeNull();
+    const onStatus = jasmine.createSpy("definition status");
+    expect(await registry.findDefinitions(editor, { onStatus })).toBeNull();
     expect(probe).not.toHaveBeenCalled();
+    expect(onStatus).not.toHaveBeenCalled();
   });
 
   it("cancels public source discovery across None without reviving its old probe", async () => {
