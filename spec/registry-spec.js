@@ -189,6 +189,89 @@ describe("symbol registry", () => {
     expect(provider.getDocumentSymbols.calls.count()).toBe(1);
   });
 
+  it("keeps one buffer observer and independent symbol results across split closure and reuse", async () => {
+    const buffer = editor.getBuffer();
+    const split = lumine.workspace.buildTextEditor({ buffer });
+    registry.forgetEditor(editor);
+    registry.forgetEditor(split);
+    const observe = spyOn(buffer, "onDidApplyChanges").and.callThrough();
+    const original = makeProvider({ score: (candidate) => candidate === editor });
+    const sibling = makeProvider({
+      name: "Sibling",
+      packageName: "sibling-symbols",
+      score: (candidate) => candidate === split,
+      getDocumentSymbols: () => [{ name: "split", position: [0, 0] }],
+    });
+    registry.addDocumentProviders(original, sibling);
+    try {
+      const [first, second] = await Promise.all([
+        registry.getFileSymbols(editor),
+        registry.getFileSymbols(split),
+      ]);
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(first.map(({ name }) => name)).toEqual(["one"]);
+      expect(second.map(({ name }) => name)).toEqual(["split"]);
+
+      editor.destroy();
+      split.insertText("x");
+      expect(second[0].position).toEqual(new Point(0, 1));
+      expect((await registry.getFileSymbols(split)).map(({ name }) => name)).toEqual(["split"]);
+      expect(observe).toHaveBeenCalledTimes(1);
+
+      registry.forgetEditor(split);
+      expect(registry.bufferSubscriptions.has(buffer)).toBeFalse();
+      expect((await registry.getFileSymbols(split)).map(({ name }) => name)).toEqual(["split"]);
+      expect(observe).toHaveBeenCalledTimes(2);
+    } finally {
+      split.destroy();
+    }
+  });
+
+  for (const reason of ["edit", "provider removal"]) {
+    it(`retires a sibling cache before abort observers can request it after ${reason}`, async () => {
+      const split = lumine.workspace.buildTextEditor({ buffer: editor.getBuffer() });
+      const started = Promise.withResolvers();
+      const restarted = Promise.withResolvers();
+      const provider = makeProvider({
+        getDocumentSymbols(candidate, { signal }) {
+          if (candidate === split)
+            return [{ name: candidate.getText() || "old", position: [0, 0] }];
+          signal.addEventListener("abort", () => restarted.resolve(registry.getFileSymbols(split)));
+          started.resolve();
+          return new Promise(() => {});
+        },
+      });
+      registry.addDocumentProviders(provider);
+      try {
+        expect((await registry.getFileSymbols(split))[0].name).toBe("old");
+        const obsolete = registry.getFileSymbols(editor);
+        await started.promise;
+        if (reason === "edit") editor.setText("new");
+        else registry.removeDocumentProviders(provider);
+        const replacement = await restarted.promise;
+        expect(await obsolete).toBeNull();
+        if (reason === "edit") expect(replacement?.map(({ name }) => name)).toEqual(["new"]);
+        else expect(replacement).toBeNull();
+      } finally {
+        split.destroy();
+      }
+    });
+  }
+
+  it("discards a result when its ready notification withdraws the provider", async () => {
+    const provider = makeProvider();
+    registry.addDocumentProviders(provider);
+    const subscription = registry.onDidChangeDocumentSource(({ state }) => {
+      if (state.status === "ready") registry.removeDocumentProviders(provider);
+    });
+    try {
+      expect(await registry.getFileSymbols(editor)).toBeNull();
+      expect(registry.peekFileSymbols(editor)).toBeNull();
+    } finally {
+      subscription.dispose();
+    }
+  });
+
   it("shares one in-flight run and caches the completed result", async () => {
     let calls = 0;
     let resolveSymbols;
@@ -948,6 +1031,8 @@ describe("symbol registry", () => {
     expect(registry.cache.has(editor)).toBe(false);
     expect(registry.stale.has(editor)).toBe(false);
     expect(registry.inflight.has(editor)).toBe(false);
+    registry.getDocumentSourceState(editor);
+    expect(registry.editorSourceKeys.has(editor)).toBe(false);
   });
 
   it("stops listening to a removed provider's cache-clear events", async () => {
