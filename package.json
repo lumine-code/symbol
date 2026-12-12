@@ -162,7 +162,7 @@
     }
   },
   "dependencies": {
-    "@lumine-code/fs-plus": "github:lumine-code/fs-plus#bdfa1ca2a5dd599569e79b85dd217feb07a22c45"
+    "@lumine-code/fs-plus": "github:lumine-code/fs-plus#29f65cbc2c61d96d1cb340417f40300b0b5768ad"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
