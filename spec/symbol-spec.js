@@ -247,26 +247,34 @@ describe("symbol", () => {
       const miniElement = lumine.views.getView(miniEditor);
       miniEditor.setText("mini selection");
       miniEditor.selectAll();
-
+      getWorkspaceView().appendChild(miniElement);
+      const toggle = spyOn(mainModule.createProjectView(), "toggle");
       try {
-        expect(mainModule.getSelectedTextIfEnabled({ target: miniElement })).toBe("");
+        lumine.commands.dispatch(miniElement, "symbol:toggle-project-symbols");
+        expect(toggle).toHaveBeenCalledOnceWith("");
       } finally {
+        miniElement.remove();
         miniEditor.destroy();
       }
     });
 
-    it("rejects oversized symbol prefills from range metadata before reading text", () => {
+    it("limits the symbol query to one line of 4096 UTF-16 units before reading text", () => {
       lumine.config.set("symbol.prefillSelectedText", true);
-      const range = spyOn(editor.getLastSelection(), "getBufferRange").and.returnValue({
-        start: { row: 0, column: 0 },
-        end: { row: 0, column: 512 * 1024 * 1024 },
-      });
-      const read = spyOn(editor, "getSelectedText").and.throwError("full selection read");
-      try {
-        expect(mainModule.getSelectedTextIfEnabled({ target: editor.getElement() })).toBe("");
-        expect(read).not.toHaveBeenCalled();
-      } finally {
-        range.and.callThrough();
+      const toggle = spyOn(mainModule.createProjectView(), "toggle");
+      const seed = "😀".repeat(2048);
+      editor.setText(seed + "x\ny");
+      const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
+      for (const end of [
+        [0, 4097],
+        [1, 1],
+        [0, 4096],
+      ]) {
+        editor.setSelectedBufferRange([[0, 0], end]);
+        read.calls.reset();
+        lumine.commands.dispatch(editor.getElement(), "symbol:toggle-project-symbols");
+        const accepted = end[1] === 4096;
+        expect(toggle.calls.mostRecent().args[0]).toBe(accepted ? seed : "");
+        expect(read.calls.count()).toBe(accepted ? 1 : 0);
       }
     });
 
