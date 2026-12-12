@@ -648,6 +648,27 @@ describe("symbol registry", () => {
     expect(irregularTree[0].children.map((symbol) => symbol.name)).toEqual(["child"]);
   });
 
+  it("skips completed sibling ranges even after a provider reports an out-of-order start", async () => {
+    const count = 2048;
+    const entry = (name, start, end) => ({
+      name,
+      position: new Point(start, 0),
+      range: new Range([start, 0], [end, 0]),
+    });
+    const symbols = [
+      entry("scope", 0, count + 5),
+      entry("later", 3, 4),
+      entry("earlier", 1, 2),
+      ...Array.from({ length: count }, (_, row) => entry(String(row), row + 4, row + 5)),
+      { ...entry("point", count + 6, count + 6), context: "earlier" },
+    ];
+    const checks = spyOn(Range.prototype, "containsRange").and.callThrough();
+    const [scope] = await registry.buildFileSymbolTree(symbols);
+    expect(scope.children.length).toBe(count + 2);
+    expect(scope.children[1].children[0].name).toBe("point");
+    expect(checks.calls.count()).toBeLessThan(count * 3);
+  });
+
   it("keeps peek passive while a large hierarchy is being prepared", async () => {
     const supplied = Array.from({ length: 10000 }, (_, row) => ({
       name: `symbol-${row}`,

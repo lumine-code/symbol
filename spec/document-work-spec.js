@@ -44,4 +44,14 @@ describe("document snapshot work", () => {
     expect(visited).toBeLessThan(10000);
     expect(closed).toBe(true);
   });
+
+  it("stops a provider that cancels synchronously before reading another symbol", async () => {
+    const controller = new AbortController();
+    function* work() {
+      controller.abort();
+      yield;
+      throw new Error("Read a retired symbol");
+    }
+    expect(await DocumentWork.run(work(), { signal: controller.signal })).toBeNull();
+  });
 });
