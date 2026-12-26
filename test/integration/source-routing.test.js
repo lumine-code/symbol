@@ -43,11 +43,7 @@ describe("document source routing", () => {
   });
 
   it("lists metadata without extraction and identifies a ready empty source", async () => {
-    semantic.getDocumentSymbols.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([]),
-    );
+    semantic.getDocumentSymbols.mock.mockImplementation(globalThis.mockResult.value([]));
     assert.deepEqual(
       (await registry.listDocumentSources(editor)).map(({ id }) => id),
       ["semantic", "syntax"],
@@ -65,9 +61,7 @@ describe("document source routing", () => {
 
   it("honors the selected source for a local path and reuses a completed full tree", async (t) => {
     syntax.getDocumentSymbolPath = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([
+      globalThis.mockResult.value([
         {
           name: "local",
           range: [
@@ -115,9 +109,7 @@ describe("document source routing", () => {
   it("releases a cancelled cursor lookup without stopping the shared tree fetch", async () => {
     const symbols = Promise.withResolvers();
     semantic.getDocumentSymbols.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })(symbols.promise),
+      globalThis.mockResult.value(symbols.promise),
     );
     const tree = registry.getFileSymbolTree(editor);
     await conditionPromise(() => semantic.getDocumentSymbols.mock.callCount() > 0);
@@ -341,9 +333,7 @@ describe("document source routing", () => {
     t.mock.method(
       storage,
       "mutate",
-      ((value) => () => {
-        return Promise.reject(value);
-      })(new Error("storage unavailable")),
+      globalThis.mockResult.reject(new Error("storage unavailable")),
     );
 
     await assert.rejects(

@@ -193,13 +193,9 @@ describe("separate symbol provider roles", () => {
       assert.deepEqual(request.paths, [root]);
       return located("result");
     });
-    t.mock.method(
-      registry.broker,
-      "select",
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })("document selection must not run"),
-    );
+    t.mock.method(registry.broker, "select", () => {
+      throw new Error("document selection must not run");
+    });
     registry.addWorkspaceProviders(provider);
     editor.destroy();
     const symbols = await registry.searchWorkspace("res");
@@ -347,11 +343,7 @@ describe("separate symbol provider roles", () => {
       name: "definition",
       packageName: "definition",
       canProvideDefinitions: () => true,
-      getDefinitions: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(located("one")),
-      ),
+      getDefinitions: t.mock.fn(globalThis.mockResult.value(located("one"))),
     };
     const document = documentProvider(t, "document", 1, () => local("syntax"));
     registry.addDocumentProviders(document);

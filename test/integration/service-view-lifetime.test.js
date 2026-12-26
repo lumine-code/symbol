@@ -321,10 +321,14 @@ describe("Symbol service and picker lifetimes", () => {
     );
   });
 
+  async function openStatusBar({ visible = true, left = false } = {}) {
+    lumine.config.set("symbol.showStatusBarItem", visible);
+    if (left) lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
+    return (await lumine.packages.activatePackage("status-bar")).mainModule.statusBar;
+  }
+
   it("keeps a single real source selector per shared status-bar payload", async () => {
-    lumine.config.set("symbol.showStatusBarItem", true);
-    const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
-    const bar = statusMain.statusBar;
+    const bar = await openStatusBar();
     // The scoped v2 service and manual edges share this exact bar identity.
     const baseline = bar.element.querySelectorAll(".symbol-source-status").length;
     const first = lumine.packages.serviceHub.provide("status-bar", "2.0.0", windowService(bar));
@@ -338,8 +342,7 @@ describe("Symbol service and picker lifetimes", () => {
   it("keeps an empty window's source selector cold until its first editor appears", async (t) => {
     a.destroy();
     b.destroy();
-    lumine.config.set("symbol.showStatusBarItem", true);
-    const bar = (await lumine.packages.activatePackage("status-bar")).mainModule.statusBar;
+    const bar = await openStatusBar();
     const api = {
       addLeftTile: t.mock.fn((options) => bar.addLeftTile(options)),
       addRightTile: t.mock.fn((options) => bar.addRightTile(options)),
@@ -378,10 +381,7 @@ describe("Symbol service and picker lifetimes", () => {
   });
 
   it("allocates one source tile and retains it while its placement stays current", async (t) => {
-    lumine.config.set("symbol.showStatusBarItem", true);
-    lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
-    const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
-    const bar = statusMain.statusBar;
+    const bar = await openStatusBar({ left: true });
     const api = {
       addLeftTile: t.mock.fn((options) => bar.addLeftTile(options)),
       addRightTile: t.mock.fn((options) => bar.addRightTile(options)),
@@ -413,10 +413,7 @@ describe("Symbol service and picker lifetimes", () => {
   });
 
   it("keeps a tile allocated during a reentrant hide and show at the same placement", async (t) => {
-    lumine.config.set("symbol.showStatusBarItem", false);
-    lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
-    const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
-    const bar = statusMain.statusBar;
+    const bar = await openStatusBar({ visible: false, left: true });
     let armed = false;
     const api = {
       addLeftTile: t.mock.fn((options) => {
@@ -447,9 +444,7 @@ describe("Symbol service and picker lifetimes", () => {
   });
 
   it("keeps an initializing status selector alive during reentrant duplicate withdrawal", async () => {
-    lumine.config.set("symbol.showStatusBarItem", true);
-    const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
-    const bar = statusMain.statusBar;
+    const bar = await openStatusBar();
     const baseline = bar.element.querySelectorAll(".symbol-source-status").length;
     let reentered = false;
     const api = {
@@ -471,10 +466,7 @@ describe("Symbol service and picker lifetimes", () => {
   });
 
   it("releases a real tile returned after its exact status provider edge retires", async () => {
-    lumine.config.set("symbol.showStatusBarItem", true);
-    lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
-    const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
-    const bar = statusMain.statusBar;
+    const bar = await openStatusBar({ left: true });
     let armed = false,
       lease;
     const api = {
@@ -504,10 +496,7 @@ describe("Symbol service and picker lifetimes", () => {
   });
 
   it("keeps real status tile placement current after allocation changes its side", async () => {
-    lumine.config.set("symbol.showStatusBarItem", true);
-    lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
-    const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
-    const bar = statusMain.statusBar;
+    const bar = await openStatusBar({ left: true });
     let armed = false;
     const api = {
       addLeftTile: (options) => {

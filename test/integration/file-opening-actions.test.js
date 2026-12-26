@@ -150,20 +150,8 @@ describe("symbol file opening actions", () => {
   });
 
   it("routes system gestures to external handlers", async (t) => {
-    const open = t.mock.method(
-      external,
-      "openExternal",
-      ((value) => () => {
-        return Promise.resolve(value);
-      })(""),
-    );
-    const show = t.mock.method(
-      external,
-      "showInFolder",
-      ((value) => () => {
-        return Promise.resolve(value);
-      })(""),
-    );
+    const open = t.mock.method(external, "openExternal", () => Promise.resolve(""));
+    const show = t.mock.method(external, "showInFolder", () => Promise.resolve(""));
     const workspaceOpen = t.mock.method(lumine.workspace, "open", () => {});
     assert.equal((await click({ ctrlKey: true, altKey: true })).status, "success");
     await view.updateView({ items: [tag] });
@@ -189,9 +177,7 @@ describe("symbol file opening actions", () => {
     const stat = t.mock.method(
       require("node:fs").promises,
       "stat",
-      ((value) => () => {
-        return value;
-      })(promise),
+      globalThis.mockResult.value(promise),
     );
     const opening = view.performFileAction({ name: tag.name, position: tag.position }, "external");
     assert.deepEqual(globalThis.callArgs(stat), [[filename]]);
@@ -221,21 +207,9 @@ describe("symbol file opening actions", () => {
   });
 
   it("drops a system action if its captured pane closes during file validation", async (t) => {
-    const open = t.mock.method(
-      external,
-      "openExternal",
-      ((value) => () => {
-        return Promise.resolve(value);
-      })(""),
-    );
+    const open = t.mock.method(external, "openExternal", () => Promise.resolve(""));
     const { promise, resolve } = Promise.withResolvers();
-    t.mock.method(
-      require("node:fs").promises,
-      "stat",
-      ((value) => () => {
-        return value;
-      })(promise),
-    );
+    t.mock.method(require("node:fs").promises, "stat", globalThis.mockResult.value(promise));
     const opening = view.performFileAction(tag, "external");
     await pane.destroy();
     assert.equal(pane.isDestroyed(), true);
@@ -274,20 +248,12 @@ describe("symbol file opening actions", () => {
   });
 
   it("describes file actions without consulting the filesystem", async (t) => {
-    const stat = t.mock.method(
-      fs,
-      "isFileSync",
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })("Unexpected presentation stat"),
-    );
-    const asyncStat = t.mock.method(
-      require("node:fs").promises,
-      "stat",
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })("Unexpected presentation stat"),
-    );
+    const stat = t.mock.method(fs, "isFileSync", () => {
+      throw new Error("Unexpected presentation stat");
+    });
+    const asyncStat = t.mock.method(require("node:fs").promises, "stat", () => {
+      throw new Error("Unexpected presentation stat");
+    });
     assert.equal(view.fileTarget(tag).path, filename);
     for (const command of [
       "symbol:open-selected-with",
@@ -304,9 +270,7 @@ describe("symbol file opening actions", () => {
     const stat = t.mock.method(
       require("node:fs").promises,
       "stat",
-      ((value) => () => {
-        return Promise.reject(value);
-      })(new Error("missing")),
+      globalThis.mockResult.reject(new Error("missing")),
     );
     assert.equal(view.fileTarget(tag).path, filename);
     assert.equal(stat.mock.callCount(), 0);

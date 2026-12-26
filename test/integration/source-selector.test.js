@@ -116,9 +116,7 @@ describe("document symbol source selector", () => {
     t.mock.method(
       registry,
       "listDocumentSources",
-      ((value) => () => {
-        return Promise.reject(value);
-      })(new Error("backend unavailable")),
+      globalThis.mockResult.reject(new Error("backend unavailable")),
     );
     listView = new SourceListView(registry);
     await listView.toggle(editor);
@@ -127,9 +125,7 @@ describe("document symbol source selector", () => {
       message: "Unable to list symbol sources.",
     });
     registry.listDocumentSources.mock.mockImplementation(
-      ((value) => () => {
-        return Promise.resolve(value);
-      })(registry.sources),
+      globalThis.mockResult.resolve(registry.sources),
     );
     await listView.refresh();
     assert.equal(listView.selectList.getStatus(), null);
@@ -772,9 +768,7 @@ describe("document symbol source selector", () => {
     t.mock.method(
       registry,
       "listDocumentSources",
-      ((value) => () => {
-        return value;
-      })(new Promise((resolve) => (finish = resolve))),
+      globalThis.mockResult.value(new Promise((resolve) => (finish = resolve))),
     );
     listView = new SourceListView(registry);
     const opening = listView.toggle(editor);

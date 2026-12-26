@@ -64,11 +64,7 @@ describe("symbol registry", () => {
       name: "Definitions",
       packageName: "null-grammar-definitions-spec",
       canProvideDefinitions: t.mock.fn(() => 1),
-      getDefinitions: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })([]),
-      ),
+      getDefinitions: t.mock.fn(globalThis.mockResult.value([])),
     };
     registry.addDocumentProviders(provider);
     registry.addDefinitionProviders(definitions);
@@ -97,11 +93,7 @@ describe("symbol registry", () => {
         },
       }),
     );
-    const probe = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([]),
-    );
+    const probe = t.mock.fn(globalThis.mockResult.value([]));
     registry.addDocumentProviders(makeProvider({ getDocumentSymbolSources: probe }));
     assert.equal(await registry.getFileSymbols(editor), null);
     assert.equal(probe.mock.callCount(), 0);
@@ -147,11 +139,7 @@ describe("symbol registry", () => {
     editor.setGrammar(lumine.grammars.nullGrammar);
     editor.setGrammar(grammar);
     assert.equal(oldSignal.aborted, true);
-    probe.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([]),
-    );
+    probe.mock.mockImplementation(globalThis.mockResult.value([]));
     assert.deepEqual(await registry.listDocumentSources(editor), []);
     release([]);
     assert.deepEqual(await pending, []);
@@ -639,11 +627,7 @@ describe("symbol registry", () => {
     assert.equal(tree[0].range.isEmpty(), true);
 
     registry.invalidateEditor(editor);
-    provider.getDocumentSymbols = t.mock.fn(
-      ((value) => () => {
-        return value;
-      })([]),
-    );
+    provider.getDocumentSymbols = t.mock.fn(globalThis.mockResult.value([]));
     assert.deepEqual(await registry.getFileSymbols(editor), []);
     assert.deepEqual(await registry.getFileSymbolTree(editor), []);
     assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
