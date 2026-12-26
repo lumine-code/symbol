@@ -369,7 +369,7 @@ describe("document source routing", () => {
     ];
     semantic.getDocumentSymbols.mock.mockImplementation(() => new Promise(() => {}));
     syntax.getDocumentSymbols.mock.mockImplementation((_editor, request) => {
-      assert.ok(request.timeoutMs === 0);
+      assert.equal(request.timeoutMs, 0);
       return new Promise((resolve) =>
         setTimeout(() => resolve([{ name: "local", position: [0, 0] }]), 25),
       );

@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp");
 const { Emitter, Range } = require("lumine");
@@ -271,12 +270,7 @@ describe("separate symbol provider roles", () => {
     lumine.project.setPaths([]);
     const onStatus = t.mock.fn();
     assert.deepEqual(await registry.searchWorkspace("", { onStatus }), []);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        onStatus.mock.calls,
-        [{ state: "unavailable" }],
-      ),
-    );
+    globalThis.assertCalledWith(onStatus, { state: "unavailable" });
     assert.equal(provider.searchWorkspaceSymbols.mock.callCount(), 0);
   });
 

@@ -568,6 +568,6 @@ describe("Symbol service and picker lifetimes", () => {
     finish();
     await going;
     assert.deepEqual(targetEditor.getCursorBufferPosition().toArray(), [0, 1]);
-    assert.ok(view.stack.length === 0);
+    assert.equal(view.stack.length, 0);
   });
 });

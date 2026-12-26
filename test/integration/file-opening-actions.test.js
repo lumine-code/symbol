@@ -61,19 +61,16 @@ describe("symbol file opening actions", () => {
     const choose = t.mock.fn();
     leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: choose }));
     assert.equal((await click({ altKey: true })).status, "success");
-    assert.deepEqual(
-      choose.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(choose), [
       [
-        [
-          {
-            path: filename,
-            pane,
-            initialLine: 2,
-            initialColumn: 1,
-          },
-        ],
+        {
+          path: filename,
+          pane,
+          initialLine: 2,
+          initialColumn: 1,
+        },
       ],
-    );
+    ]);
   });
 
   it("uses a replacement Launcher provider for an already open symbol list", async (t) => {
@@ -86,19 +83,16 @@ describe("symbol file opening actions", () => {
     previous.dispose();
 
     await view.performFileAction(tag, "with");
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(open), [
       [
-        [
-          {
-            path: filename,
-            pane,
-            initialLine: 2,
-            initialColumn: 1,
-          },
-        ],
+        {
+          path: filename,
+          pane,
+          initialLine: 2,
+          initialColumn: 1,
+        },
       ],
-    );
+    ]);
     assert.equal(old.mock.callCount(), 0);
 
     current.dispose();
@@ -175,14 +169,8 @@ describe("symbol file opening actions", () => {
     await view.updateView({ items: [tag] });
     await view.attach();
     assert.equal((await click({ altKey: true, shiftKey: true })).status, "success");
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
-    assert.deepEqual(
-      show.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(open), [[filename]]);
+    assert.deepEqual(globalThis.callArgs(show), [[filename]]);
     assert.equal(workspaceOpen.mock.callCount(), 0);
   });
 
@@ -206,28 +194,19 @@ describe("symbol file opening actions", () => {
       })(promise),
     );
     const opening = view.performFileAction({ name: tag.name, position: tag.position }, "external");
-    assert.deepEqual(
-      stat.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(stat), [[filename]]);
     view.getSourceEditor = () => null;
 
     const replacement = hub.provide("open-external", "1.0.0", { openExternal: replacementOpen });
     leases.add(replacement);
     resolve({ isFile: () => true });
     await opening;
-    assert.deepEqual(
-      replacementOpen.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(replacementOpen), [[filename]]);
     assert.equal(olderOpen.mock.callCount(), 0);
 
     replacement.dispose();
     await view.performFileAction(tag, "show");
-    assert.deepEqual(
-      olderShow.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(olderShow), [[filename]]);
 
     older.dispose();
     const command = "symbol:open-selected-external";
@@ -238,10 +217,7 @@ describe("symbol file opening actions", () => {
         error instanceof Error && error.message === "The Open External service is not available.",
     );
     assert.equal(olderOpen.mock.callCount(), 0);
-    assert.deepEqual(
-      replacementOpen.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(replacementOpen), [[filename]]);
   });
 
   it("drops a system action if its captured pane closes during file validation", async (t) => {
@@ -292,7 +268,7 @@ describe("symbol file opening actions", () => {
     assert.equal((await view.selectList.confirmSelection()).status, "success");
     assert.equal(pane.getActiveItem(), viewer);
     assert.equal(
-      stat.mock.calls.map((call) => call.arguments).some(([value]) => value === uri),
+      globalThis.callArgs(stat).some(([value]) => value === uri),
       false,
     );
   });
@@ -338,10 +314,7 @@ describe("symbol file opening actions", () => {
       view.performFileAction(tag, "external"),
       (error) => error instanceof Error && error.message === "Selected file does not exist",
     );
-    assert.deepEqual(
-      stat.mock.calls.map((call) => call.arguments),
-      [[filename]],
-    );
+    assert.deepEqual(globalThis.callArgs(stat), [[filename]]);
   });
 
   it("resolves chooser, external and reveal keys without a separate pending binding", () => {

@@ -25,7 +25,7 @@ describe("symbol engine module identity", () => {
       const added = Object.values(require.cache).filter(
         (entry) => entry?.filename === filename && !cachedBeforeActivation.has(entry),
       );
-      assert.ok(added.length === 0, name);
+      assert.equal(added.length, 0, name);
     }
     const Registry = currentRequire()("./lib/registry");
     const broker = currentRequire()("./lib/provider-broker");

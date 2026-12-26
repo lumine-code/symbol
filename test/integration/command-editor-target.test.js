@@ -164,7 +164,7 @@ describe("Symbol command editor targets", () => {
         await suggestion.callback();
         assert.deepEqual(second.getCursorBufferPosition().serialize(), [3, 0]);
         assert.deepEqual(first.getCursorBufferPosition().serialize(), [0, 0]);
-        assert.ok(main.registry.queries.size === 0);
+        assert.equal(main.registry.queries.size, 0);
       } finally {
         stalled.reject(new Error("Late definition failure"));
         sibling.resolve(null);

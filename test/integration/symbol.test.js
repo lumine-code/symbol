@@ -257,10 +257,7 @@ describe("symbol", () => {
       const toggle = testContext.mock.method(mainModule.createProjectView(), "toggle", () => {});
       try {
         lumine.commands.dispatch(miniElement, "symbol:toggle-project-symbols");
-        assert.deepEqual(
-          toggle.mock.calls.map((call) => call.arguments),
-          [[""]],
-        );
+        assert.deepEqual(globalThis.callArgs(toggle), [[""]]);
       } finally {
         miniElement.remove();
         miniEditor.destroy();
@@ -442,7 +439,7 @@ describe("symbol", () => {
 
       await conditionPromise(() => symbolsView.getElement().querySelector(".empty-message"));
       assert.equal(document.body.contains(symbolsView.getElement()), true);
-      assert.ok(choiceCount(symbolsView) === 0);
+      assert.equal(choiceCount(symbolsView), 0);
 
       assert.ok(symbolsView.getElement().querySelector(".empty-message").textContent.length > 0);
 
@@ -562,7 +559,7 @@ describe("symbol", () => {
         symbolsView = getDocumentSymbolsView();
 
         assert.equal(document.body.contains(symbolsView.getElement()), true);
-        assert.ok(choiceCount(symbolsView) === 0);
+        assert.equal(choiceCount(symbolsView), 0);
         const emptyMessage = symbolsView.getElement().querySelector(".empty-message");
         assert.ok(emptyMessage.offsetWidth || emptyMessage.offsetHeight);
         assert.ok(emptyMessage.textContent.length > 0);
@@ -581,7 +578,7 @@ describe("symbol", () => {
         symbolsView = getDocumentSymbolsView();
 
         // List view should not be visible, nor should it have any options.
-        assert.ok(symbolsView.getElement().querySelectorAll("li").length === 0);
+        assert.equal(symbolsView.getElement().querySelectorAll("li").length, 0);
         assert.ok(!(symbolsView.getElement().offsetWidth || symbolsView.getElement().offsetHeight));
       });
     });
@@ -940,8 +937,8 @@ describe("symbol", () => {
       await conditionPromise(() => searches.mock.callCount() === 2);
       assert.equal(searches.mock.calls.at(-1).arguments[0], "ab");
       assert.ok(
-        !searches.mock.calls
-          .map((call) => call.arguments)
+        !globalThis
+          .callArgs(searches)
           .map(([query]) => query)
           .includes("a"),
       );

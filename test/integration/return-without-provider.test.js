@@ -65,7 +65,7 @@ describe("Return from a definition after its provider disappears", () => {
     await lumine.commands.dispatch(editor.getElement(), "symbol:return-from-definition");
     await waitForPosition(0, 2);
     assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
-    assert.ok(main.stack.length === 0);
+    assert.equal(main.stack.length, 0);
     assert.equal(lumine.notifications.addWarning.mock.callCount(), 0);
   });
 
@@ -73,7 +73,7 @@ describe("Return from a definition after its provider disappears", () => {
     await lumine.commands.dispatch(editor.getElement(), "symbol:return-from-definition");
     await waitForPosition(0, 2);
     assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
-    assert.ok(main.stack.length === 0);
+    assert.equal(main.stack.length, 0);
   });
 
   it("keeps the newest return position when an older open resumes last", async (t) => {
@@ -108,15 +108,14 @@ describe("Return from a definition after its provider disappears", () => {
       ]);
       await goBack();
       assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
-      assert.ok(main.stack.length === 0);
-      const [[olderTarget, olderOptions], [newerTarget, newerOptions]] = requests.mock.calls.map(
-        (call) => call.arguments,
-      );
+      assert.equal(main.stack.length, 0);
+      const [[olderTarget, olderOptions], [newerTarget, newerOptions]] =
+        globalThis.callArgs(requests);
       assert.equal(olderTarget, editor);
       assert.equal(newerTarget, editor);
       assert.equal(olderOptions.initialLine, 2);
       assert.equal(olderOptions.signal?.aborted, true);
-      assert.ok(newerOptions.initialLine === 0);
+      assert.equal(newerOptions.initialLine, 0);
       assert.equal(newerOptions.signal?.aborted, false);
     } finally {
       gate.resolve();
@@ -187,7 +186,7 @@ describe("Return from a definition after its provider disappears", () => {
       assert.equal(workspace.paneForItem(editor), destination);
       assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
       assert.deepEqual(otherEditor.getCursorBufferPosition().serialize(), [0, 1]);
-      assert.ok(main.stack.length === 0);
+      assert.equal(main.stack.length, 0);
     } finally {
       await workspace.discardEditorWindows();
       otherEditor.destroy();

@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Emitter } = require("lumine");
 let SourceStatusView, SourceListView;
 
@@ -169,11 +168,7 @@ describe("document symbol source selector", () => {
   it("keeps the effective source visible for a successful empty symbol result", async () => {
     statusView = new SourceStatusView(statusBar, registry, () => {});
     await render();
-    assert.ok(
-      registry.getFileSymbols.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [editor]),
-      ),
-    );
+    globalThis.assertCalledWith(registry.getFileSymbols, editor);
     assert.deepEqual(await registry.getFileSymbols(editor), []);
     assert.equal(statusView.button.textContent, "TS");
     assert.equal(
@@ -320,11 +315,7 @@ describe("document symbol source selector", () => {
       assert.equal(lumine.workspace.getActiveTextEditor(), undefined);
       assert.equal(statusView.editor, embedded);
       assert.equal(statusView.button.textContent, "LS");
-      assert.ok(
-        registry.getFileSymbols.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [embedded]),
-        ),
-      );
+      globalThis.assertCalledWith(registry.getFileSymbols, embedded);
       const noEditor = document.createElement("div");
       noEditor.getTitle = () => "Preview";
       noEditor.canCopy = () => false;
@@ -362,7 +353,7 @@ describe("document symbol source selector", () => {
     statusView = new SourceStatusView(statusBar, registry, show);
     await render();
     statusView.button.click();
-    assert.ok(show.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    globalThis.assertCalledWith(show, editor);
     registry.getFileSymbols.mock.resetCalls();
     const element = statusView.element;
     statusView.destroy();
@@ -378,20 +369,14 @@ describe("document symbol source selector", () => {
     statusView = new SourceStatusView(statusBar, registry, show);
     await render();
     statusView.element.click();
-    assert.deepEqual(
-      show.mock.calls.map((call) => call.arguments),
-      [[editor]],
-    );
+    assert.deepEqual(globalThis.callArgs(show), [[editor]]);
     statusView.button.click();
     assert.equal(show.mock.callCount(), 2);
     statusView.button.dispatchEvent(
       new MouseEvent("click", { bubbles: true, button: 0, detail: 0 }),
     );
     assert.equal(show.mock.callCount(), 3);
-    assert.deepEqual(
-      show.mock.calls.map((call) => call.arguments),
-      [[editor], [editor], [editor]],
-    );
+    assert.deepEqual(globalThis.callArgs(show), [[editor], [editor], [editor]]);
     statusView.element.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 2 }));
     assert.equal(show.mock.callCount(), 3);
 
@@ -590,12 +575,7 @@ describe("document symbol source selector", () => {
     );
     await listView.selectList.selectItemById(languageServer.id);
     await listView.selectList.confirmSelection();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        registry.setDocumentSource.mock.calls,
-        [editor, languageServer.id],
-      ),
-    );
+    globalThis.assertCalledWith(registry.setDocumentSource, editor, languageServer.id);
     assert.equal(listView.selectListHost.isVisible(), false);
     assert.equal(editor.getElement().contains(document.activeElement), true);
   });
@@ -618,11 +598,7 @@ describe("document symbol source selector", () => {
     assert.equal(element.querySelector(".select-list-separator"), null);
     await listView.selectList.selectItemById("symbol:auto");
     await listView.selectList.confirmSelection();
-    assert.ok(
-      registry.setDocumentSource.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [editor, null]),
-      ),
-    );
+    globalThis.assertCalledWith(registry.setDocumentSource, editor, null);
   });
 
   it("dispatches Enter for this file and Alt-Enter for the grammar", async () => {
@@ -633,28 +609,14 @@ describe("document symbol source selector", () => {
     await listView.selectList.selectItemById(languageServer.id);
     enterIn(listView.selectList);
     await render();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        registry.setDocumentSource.mock.calls,
-        [editor, languageServer.id],
-      ),
-    );
+    globalThis.assertCalledWith(registry.setDocumentSource, editor, languageServer.id);
     await listView.toggle(editor);
     await listView.selectList.selectItemById(treeSitter.id);
     enterIn(listView.selectList, { alt: true });
     await render();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        registry.setDocumentSource.mock.calls,
-        [
-          editor,
-          treeSitter.id,
-          {
-            scope: "grammar",
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(registry.setDocumentSource, editor, treeSitter.id, {
+      scope: "grammar",
+    });
   });
 
   it("keeps an inherited Grammar choice in state without an information banner", async () => {
@@ -710,11 +672,7 @@ describe("document symbol source selector", () => {
     assert.equal(listView.selectListHost.isVisible(), true);
     await listView.selectList.selectItemById("symbol:auto");
     await listView.selectList.confirmSelection();
-    assert.ok(
-      registry.setDocumentSource.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [editor, null]),
-      ),
-    );
+    globalThis.assertCalledWith(registry.setDocumentSource, editor, null);
   });
 
   it("always lists Tree-sitter while excluding language servers without symbol capability", async () => {

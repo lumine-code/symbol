@@ -459,7 +459,7 @@ describe("symbol registry", () => {
         "inner text",
       );
       assert.equal(applied.mock.callCount(), 2);
-      for (const [{ changes }] of applied.mock.calls.map((call) => call.arguments)) {
+      for (const [{ changes }] of globalThis.callArgs(applied)) {
         assert.equal(changes.length, 1);
         assert.equal(changes[0].oldText, changes[0].newText);
       }
@@ -1134,7 +1134,7 @@ describe("symbol registry", () => {
     assert.equal(registry.editorSourceKeys.has(editor), false);
   });
 
-  it("stops listening to a removed provider's cache-clear events", async () => {
+  it("stops listening to a removed provider's cache-clear events", () => {
     let emitter = new Emitter();
     let provider = makeProvider({
       onDidInvalidateDocumentSymbols: (callback) => emitter.on("clear", callback),
@@ -1145,17 +1145,17 @@ describe("symbol registry", () => {
     let events = [];
     registry.onDidInvalidateFileSymbols((bundle) => events.push(bundle));
     emitter.emit("clear", { editor });
-    assert.ok(events.length === 0);
+    assert.equal(events.length, 0);
   });
 
   it("is inert after destroy", async () => {
     registry.addDocumentProviders(makeProvider());
     await registry.getFileSymbols(editor);
     registry.destroy();
-    assert.ok(registry.editorSubscriptions.size === 0);
-    assert.ok(registry.cache.size === 0);
-    assert.ok(registry.stale.size === 0);
-    assert.ok(registry.inflight.size === 0);
+    assert.equal(registry.editorSubscriptions.size, 0);
+    assert.equal(registry.cache.size, 0);
+    assert.equal(registry.stale.size, 0);
+    assert.equal(registry.inflight.size, 0);
     assert.equal(await registry.getFileSymbols(editor), null);
     assert.equal(await registry.searchWorkspace("que"), null);
     assert.equal(await registry.findDefinitions(editor), null);
@@ -1210,7 +1210,7 @@ describe("symbol provider broker selection", () => {
 
     broker.destroy();
 
-    assert.ok(broker.subscriptions.document.size === 0);
+    assert.equal(broker.subscriptions.document.size, 0);
     assert.deepEqual(broker.providers.document, []);
   });
 });

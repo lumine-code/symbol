@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 describe("symbol source status action menu", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -46,12 +45,7 @@ describe("symbol source status action menu", () => {
     await lumine.workspace.open();
     const show = t.mock.method(main, "showDocumentSourceSelector", () => {});
     await lumine.commands.dispatch(view.element, items[0].command, items[0].commandDetail);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        show.mock.calls,
-        [editor, lumine.workspace.getMainWindow()],
-      ),
-    );
+    globalThis.assertCalledWith(show, editor, lumine.workspace.getMainWindow());
   });
   it("does not run on right click and retires its menu with the tile", (t) => {
     const show = t.mock.method(main, "showDocumentSourceSelector", () => {});
