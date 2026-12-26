@@ -20,16 +20,17 @@ describe("symbol engine module identity", () => {
   });
 
   it("publishes the synchronous registry without evaluating additional compatibility modules", () => {
+    const load = currentRequire();
     for (const name of ["config", "provider-broker"]) {
-      const filename = path.join(pack.path, "lib", `${name}.js`);
+      const filename = load.resolve(`./lib/${name}.js`);
       const added = Object.values(require.cache).filter(
         (entry) => entry?.filename === filename && !cachedBeforeActivation.has(entry),
       );
       assert.equal(added.length, 0, name);
     }
-    const Registry = currentRequire()("./lib/registry");
-    const broker = currentRequire()("./lib/provider-broker");
-    const config = currentRequire()("./lib/config");
+    const Registry = load("./lib/registry");
+    const broker = load("./lib/provider-broker");
+    const config = load("./lib/config");
     assert.equal(pack.mainModule.provideSymbolRegistry(), pack.mainModule.service);
     assert.equal(pack.mainModule.registry instanceof Registry, true);
     assert.equal(pack.mainModule.registry.broker instanceof broker, true);
