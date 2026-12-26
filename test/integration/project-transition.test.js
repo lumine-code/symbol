@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -6,7 +8,6 @@ describe("Symbol workspace queries during project restoration", () => {
   let directory, roots, main, lease, finish, requested, request;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
     directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "symbol-project-owner-")));
     roots = [path.join(directory, "a"), path.join(directory, "b")];
     roots.forEach((root) => fs.mkdirSync(root));
@@ -46,26 +47,26 @@ describe("Symbol workspace queries during project restoration", () => {
     position: [0, 0],
   });
 
-  it("preserves a query while its project remains current", async () => {
-    const published = jasmine.createSpy("symbols published");
+  it("preserves a query while its project remains current", async (t) => {
+    const published = t.mock.fn();
     const pending = main.provideSymbolRegistry().searchWorkspace("owned", { onSymbols: published });
     await requested;
-    expect(request.paths).toEqual([roots[0]]);
+    assert.deepEqual(request.paths, [roots[0]]);
     finish([symbolAt(roots[0])]);
     const symbols = await pending;
-    expect(symbols[0].name).toBe("owned symbol");
-    expect(published).toHaveBeenCalled();
+    assert.equal(symbols[0].name, "owned symbol");
+    assert.ok(published.mock.callCount() > 0);
   });
 
-  it("retires the outgoing query before incoming storage precedes its restored roots", async () => {
-    const published = jasmine.createSpy("obsolete symbols published");
+  it("retires the outgoing query before incoming storage precedes its restored roots", async (t) => {
+    const published = t.mock.fn();
     const pending = main.provideSymbolRegistry().searchWorkspace("owned", { onSymbols: published });
     await requested;
     let reached, resume;
     const rebound = new Promise((resolve) => (reached = resolve));
     const held = new Promise((resolve) => (resume = resolve));
     const switchProject = lumine.packages.storage.switchProject.bind(lumine.packages.storage);
-    spyOn(lumine.packages.storage, "switchProject").and.callFake(async (paths) => {
+    t.mock.method(lumine.packages.storage, "switchProject", async (paths) => {
       await switchProject(paths);
       reached();
       await held;
@@ -73,11 +74,11 @@ describe("Symbol workspace queries during project restoration", () => {
     const transition = lumine.project.setState([roots[1]]);
     try {
       await rebound;
-      expect(lumine.project.getPaths()).toEqual([roots[0]]);
-      expect(request.signal.aborted).toBe(true);
+      assert.deepEqual(lumine.project.getPaths(), [roots[0]]);
+      assert.equal(request.signal.aborted, true);
       finish([symbolAt(roots[0])]);
-      expect(await pending).toBeNull();
-      expect(published).not.toHaveBeenCalled();
+      assert.equal(await pending, null);
+      assert.equal(published.mock.callCount(), 0);
     } finally {
       resume();
       await transition;

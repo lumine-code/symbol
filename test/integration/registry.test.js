@@ -1,8 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { Emitter, Point, Range } = require("lumine");
 const temp = require("@lumine-code/fs-temp");
 
-const ProviderBroker = require("../lib/provider-broker");
+const ProviderBroker = require("../../lib/provider-broker");
 
 function makeProvider(overrides = {}) {
   return {
@@ -39,17 +41,12 @@ describe("symbol registry", () => {
   let registry, editor;
 
   beforeEach(async () => {
-    // The runner freezes timers by default; the registry's timeout budgets
-    // and `conditionPromise` polling both need them live.
-    jasmine.unspy(Date, "now");
-    jasmine.unspy(global, "setTimeout");
-
     lumine.config.set("symbol.providerTimeout", 1000);
     const storage = (await lumine.packages.activatePackage("symbol")).mainModule.workspaceState;
     await storage.update("documentSources", undefined);
     // Lifecycle specs can unload the package before this suite. Keep this
     // isolated registry and any spied helpers in the same module generation.
-    const Registry = require("../lib/registry");
+    const Registry = require("../../lib/registry");
     registry = new Registry(storage);
     editor = await lumine.workspace.open();
   });
@@ -58,36 +55,40 @@ describe("symbol registry", () => {
     registry.destroy();
   });
 
-  it("does not request sources or definitions for None and resumes after grammar selection", async () => {
+  it("does not request sources or definitions for None and resumes after grammar selection", async (t) => {
     const grammar = editor.getGrammar();
     const provider = makeProvider();
-    spyOn(provider, "getDocumentSymbolSources").and.callThrough();
-    spyOn(provider, "getDocumentSymbols").and.callThrough();
+    t.mock.method(provider, "getDocumentSymbolSources");
+    t.mock.method(provider, "getDocumentSymbols");
     const definitions = {
       name: "Definitions",
       packageName: "null-grammar-definitions-spec",
-      canProvideDefinitions: jasmine.createSpy("capability").and.returnValue(1),
-      getDefinitions: jasmine.createSpy("definitions").and.returnValue([]),
+      canProvideDefinitions: t.mock.fn(() => 1),
+      getDefinitions: t.mock.fn(
+        ((value) => () => {
+          return value;
+        })([]),
+      ),
     };
     registry.addDocumentProviders(provider);
     registry.addDefinitionProviders(definitions);
     await registry.getFileSymbols(editor);
-    expect(registry.peekFileSymbols(editor).length).toBe(1);
+    assert.equal(registry.peekFileSymbols(editor).length, 1);
     editor.setGrammar(lumine.grammars.nullGrammar);
-    provider.getDocumentSymbolSources.calls.reset();
-    provider.getDocumentSymbols.calls.reset();
-    expect(await registry.getFileSymbols(editor)).toBeNull();
-    expect(await registry.findDefinitions(editor)).toBeNull();
-    expect(registry.peekFileSymbols(editor)).toBeNull();
-    expect(provider.getDocumentSymbolSources).not.toHaveBeenCalled();
-    expect(provider.getDocumentSymbols).not.toHaveBeenCalled();
-    expect(definitions.canProvideDefinitions).not.toHaveBeenCalled();
+    provider.getDocumentSymbolSources.mock.resetCalls();
+    provider.getDocumentSymbols.mock.resetCalls();
+    assert.equal(await registry.getFileSymbols(editor), null);
+    assert.equal(await registry.findDefinitions(editor), null);
+    assert.equal(registry.peekFileSymbols(editor), null);
+    assert.equal(provider.getDocumentSymbolSources.mock.callCount(), 0);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 0);
+    assert.equal(definitions.canProvideDefinitions.mock.callCount(), 0);
     editor.setGrammar(grammar);
-    expect((await registry.getFileSymbols(editor)).length).toBe(1);
-    expect(provider.getDocumentSymbols).toHaveBeenCalledTimes(1);
+    assert.equal((await registry.getFileSymbols(editor)).length, 1);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
   });
 
-  it("does not invoke later source probes after a synchronous switch to None", async () => {
+  it("does not invoke later source probes after a synchronous switch to None", async (t) => {
     registry.addDocumentProviders(
       makeProvider({
         getDocumentSymbolSources() {
@@ -96,13 +97,17 @@ describe("symbol registry", () => {
         },
       }),
     );
-    const probe = jasmine.createSpy("later source probe").and.returnValue([]);
+    const probe = t.mock.fn(
+      ((value) => () => {
+        return value;
+      })([]),
+    );
     registry.addDocumentProviders(makeProvider({ getDocumentSymbolSources: probe }));
-    expect(await registry.getFileSymbols(editor)).toBeNull();
-    expect(probe).not.toHaveBeenCalled();
+    assert.equal(await registry.getFileSymbols(editor), null);
+    assert.equal(probe.mock.callCount(), 0);
   });
 
-  it("does not invoke later definition probes after a synchronous switch to None", async () => {
+  it("does not invoke later definition probes after a synchronous switch to None", async (t) => {
     registry.addDefinitionProviders({
       name: "first",
       packageName: "first",
@@ -114,7 +119,7 @@ describe("symbol registry", () => {
         return 1;
       },
     });
-    const probe = jasmine.createSpy("later definition probe").and.returnValue(1);
+    const probe = t.mock.fn(() => 1);
     registry.addDefinitionProviders({
       name: "second",
       packageName: "second",
@@ -123,16 +128,16 @@ describe("symbol registry", () => {
       },
       canProvideDefinitions: probe,
     });
-    const onStatus = jasmine.createSpy("definition status");
-    expect(await registry.findDefinitions(editor, { onStatus })).toBeNull();
-    expect(probe).not.toHaveBeenCalled();
-    expect(onStatus).not.toHaveBeenCalled();
+    const onStatus = t.mock.fn();
+    assert.equal(await registry.findDefinitions(editor, { onStatus }), null);
+    assert.equal(probe.mock.callCount(), 0);
+    assert.equal(onStatus.mock.callCount(), 0);
   });
 
-  it("cancels public source discovery across None without reviving its old probe", async () => {
+  it("cancels public source discovery across None without reviving its old probe", async (t) => {
     const grammar = editor.getGrammar();
     let release, oldSignal;
-    const probe = jasmine.createSpy("sources").and.callFake((_editor, { signal }) => {
+    const probe = t.mock.fn((_editor, { signal }) => {
       oldSignal = signal;
       return new Promise((resolve) => (release = resolve));
     });
@@ -141,33 +146,37 @@ describe("symbol registry", () => {
     await Promise.resolve();
     editor.setGrammar(lumine.grammars.nullGrammar);
     editor.setGrammar(grammar);
-    expect(oldSignal.aborted).toBeTrue();
-    probe.and.returnValue([]);
-    expect(await registry.listDocumentSources(editor)).toEqual([]);
+    assert.equal(oldSignal.aborted, true);
+    probe.mock.mockImplementation(
+      ((value) => () => {
+        return value;
+      })([]),
+    );
+    assert.deepEqual(await registry.listDocumentSources(editor), []);
     release([]);
-    expect(await pending).toEqual([]);
+    assert.deepEqual(await pending, []);
   });
 
-  it("does not discard a revision fetched before the stop-changing debounce", async () => {
+  it("does not discard a revision fetched before the stop-changing debounce", async (t) => {
     const provider = makeProvider();
-    spyOn(provider, "getDocumentSymbols").and.callThrough();
+    t.mock.method(provider, "getDocumentSymbols");
     registry.addDocumentProviders(provider);
     await registry.getFileSymbols(editor);
     editor.insertText("x");
     const fresh = await registry.getFileSymbols(editor);
-    const updated = jasmine.createSpy("updated");
+    const updated = t.mock.fn();
     const subscription = registry.onDidInvalidateFileSymbols(updated);
     editor.getBuffer().emitDidStopChangingEvent();
-    expect(updated).toHaveBeenCalled();
+    assert.ok(updated.mock.callCount() > 0);
     subscription.dispose();
-    expect(await registry.getFileSymbols(editor)).toBe(fresh);
-    expect(provider.getDocumentSymbols.calls.count()).toBe(2);
+    assert.equal(await registry.getFileSymbols(editor), fresh);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 2);
     registry.invalidateEditor(editor);
     await registry.getFileSymbols(editor);
-    expect(provider.getDocumentSymbols.calls.count()).toBe(3);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 3);
   });
 
-  it("joins a current in-flight request across the stop-changing debounce", async () => {
+  it("joins a current in-flight request across the stop-changing debounce", async (t) => {
     let resolve;
     const provider = makeProvider({
       getDocumentSymbols: () =>
@@ -175,26 +184,26 @@ describe("symbol registry", () => {
           resolve = done;
         }),
     });
-    spyOn(provider, "getDocumentSymbols").and.callThrough();
+    t.mock.method(provider, "getDocumentSymbols");
     registry.addDocumentProviders(provider);
     editor.insertText("x");
     const pending = registry.getFileSymbols(editor);
     await conditionPromise(() => resolve);
     const signal = registry.inflight.get(editor).controller.signal;
     editor.getBuffer().emitDidStopChangingEvent();
-    expect(signal.aborted).toBeFalse();
+    assert.equal(signal.aborted, false);
     const second = registry.getFileSymbols(editor);
     resolve([{ name: "current", position: [0, 0] }]);
-    expect(await second).toBe(await pending);
-    expect(provider.getDocumentSymbols.calls.count()).toBe(1);
+    assert.equal(await second, await pending);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
   });
 
-  it("keeps one buffer observer and independent symbol results across split closure and reuse", async () => {
+  it("keeps one buffer observer and independent symbol results across split closure and reuse", async (t) => {
     const buffer = editor.getBuffer();
     const split = lumine.workspace.buildTextEditor({ buffer });
     registry.forgetEditor(editor);
     registry.forgetEditor(split);
-    const observe = spyOn(buffer, "onDidApplyChanges").and.callThrough();
+    const observe = t.mock.method(buffer, "onDidApplyChanges");
     const original = makeProvider({ score: (candidate) => candidate === editor });
     const sibling = makeProvider({
       name: "Sibling",
@@ -208,20 +217,32 @@ describe("symbol registry", () => {
         registry.getFileSymbols(editor),
         registry.getFileSymbols(split),
       ]);
-      expect(observe).toHaveBeenCalledTimes(1);
-      expect(first.map(({ name }) => name)).toEqual(["one"]);
-      expect(second.map(({ name }) => name)).toEqual(["split"]);
+      assert.equal(observe.mock.callCount(), 1);
+      assert.deepEqual(
+        first.map(({ name }) => name),
+        ["one"],
+      );
+      assert.deepEqual(
+        second.map(({ name }) => name),
+        ["split"],
+      );
 
       editor.destroy();
       split.insertText("x");
-      expect(second[0].position).toEqual(new Point(0, 1));
-      expect((await registry.getFileSymbols(split)).map(({ name }) => name)).toEqual(["split"]);
-      expect(observe).toHaveBeenCalledTimes(1);
+      assert.deepEqual(second[0].position, new Point(0, 1));
+      assert.deepEqual(
+        (await registry.getFileSymbols(split)).map(({ name }) => name),
+        ["split"],
+      );
+      assert.equal(observe.mock.callCount(), 1);
 
       registry.forgetEditor(split);
-      expect(registry.bufferSubscriptions.has(buffer)).toBeFalse();
-      expect((await registry.getFileSymbols(split)).map(({ name }) => name)).toEqual(["split"]);
-      expect(observe).toHaveBeenCalledTimes(2);
+      assert.equal(registry.bufferSubscriptions.has(buffer), false);
+      assert.deepEqual(
+        (await registry.getFileSymbols(split)).map(({ name }) => name),
+        ["split"],
+      );
+      assert.equal(observe.mock.callCount(), 2);
     } finally {
       split.destroy();
     }
@@ -243,15 +264,19 @@ describe("symbol registry", () => {
       });
       registry.addDocumentProviders(provider);
       try {
-        expect((await registry.getFileSymbols(split))[0].name).toBe("old");
+        assert.equal((await registry.getFileSymbols(split))[0].name, "old");
         const obsolete = registry.getFileSymbols(editor);
         await started.promise;
         if (reason === "edit") editor.setText("new");
         else registry.removeDocumentProviders(provider);
         const replacement = await restarted.promise;
-        expect(await obsolete).toBeNull();
-        if (reason === "edit") expect(replacement?.map(({ name }) => name)).toEqual(["new"]);
-        else expect(replacement).toBeNull();
+        assert.equal(await obsolete, null);
+        if (reason === "edit")
+          assert.deepEqual(
+            replacement?.map(({ name }) => name),
+            ["new"],
+          );
+        else assert.equal(replacement, null);
       } finally {
         split.destroy();
       }
@@ -265,14 +290,14 @@ describe("symbol registry", () => {
       if (state.status === "ready") registry.removeDocumentProviders(provider);
     });
     try {
-      expect(await registry.getFileSymbols(editor)).toBeNull();
-      expect(registry.peekFileSymbols(editor)).toBeNull();
+      assert.equal(await registry.getFileSymbols(editor), null);
+      assert.equal(registry.peekFileSymbols(editor), null);
     } finally {
       subscription.dispose();
     }
   });
 
-  it("shares one in-flight run and caches the completed result", async () => {
+  it("shares one in-flight run and caches the completed result", async (t) => {
     let calls = 0;
     let resolveSymbols;
     let provider = makeProvider({
@@ -289,15 +314,15 @@ describe("symbol registry", () => {
     resolveSymbols([{ name: "one", position: new Point(0, 0) }]);
 
     let [a, b] = await Promise.all([first, second]);
-    expect(calls).toBe(1);
-    expect(a.length).toBe(1);
-    expect(b).toBe(a);
+    assert.equal(calls, 1);
+    assert.equal(a.length, 1);
+    assert.equal(b, a);
 
     // The completed run is cached even though nobody is waiting any more.
-    expect(registry.peekFileSymbols(editor)).toBe(a);
-    spyOn(provider, "getDocumentSymbols").and.callThrough();
-    expect(await registry.getFileSymbols(editor)).toBe(a);
-    expect(provider.getDocumentSymbols).not.toHaveBeenCalled();
+    assert.equal(registry.peekFileSymbols(editor), a);
+    t.mock.method(provider, "getDocumentSymbols");
+    assert.equal(await registry.getFileSymbols(editor), a);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 0);
   });
 
   it("shares one provider run between flat and tree requests", async () => {
@@ -326,31 +351,40 @@ describe("symbol registry", () => {
     ]);
 
     let [flat, tree] = await Promise.all([flatPromise, treePromise]);
-    expect(calls).toBe(1);
-    expect(flat.map((symbol) => symbol.name)).toEqual(["Outer", "inner"]);
-    expect(tree.map((symbol) => symbol.name)).toEqual(["Outer"]);
-    expect(tree[0].children.map((symbol) => symbol.name)).toEqual(["inner"]);
-    expect(tree[0].tag).toBe("class");
-    expect(tree[0].children[0].icon).toBe("book");
-    expect(registry.peekFileSymbolTree(editor)).toBe(tree);
+    assert.equal(calls, 1);
+    assert.deepEqual(
+      flat.map((symbol) => symbol.name),
+      ["Outer", "inner"],
+    );
+    assert.deepEqual(
+      tree.map((symbol) => symbol.name),
+      ["Outer"],
+    );
+    assert.deepEqual(
+      tree[0].children.map((symbol) => symbol.name),
+      ["inner"],
+    );
+    assert.equal(tree[0].tag, "class");
+    assert.equal(tree[0].children[0].icon, "book");
+    assert.equal(registry.peekFileSymbolTree(editor), tree);
   });
 
-  it("builds and memoizes the tree only when a tree consumer asks for it", async () => {
+  it("builds and memoizes the tree only when a tree consumer asks for it", async (t) => {
     registry.addDocumentProviders(makeProvider());
-    spyOn(registry, "buildFileSymbolTree").and.callThrough();
+    t.mock.method(registry, "buildFileSymbolTree");
 
     await registry.getFileSymbols(editor);
-    expect(registry.buildFileSymbolTree).not.toHaveBeenCalled();
+    assert.equal(registry.buildFileSymbolTree.mock.callCount(), 0);
 
     let first = await registry.getFileSymbolTree(editor);
     let second = registry.peekFileSymbolTree(editor);
-    expect(registry.buildFileSymbolTree).toHaveBeenCalledTimes(1);
-    expect(second).toBe(first);
+    assert.equal(registry.buildFileSymbolTree.mock.callCount(), 1);
+    assert.equal(second, first);
   });
 
-  it("tracks shared symbol coordinates before edit-driven cursor events without changing provider results", async () => {
+  it("tracks shared symbol coordinates before edit-driven cursor events without changing provider results", async (t) => {
     const buffer = editor.getBuffer();
-    spyOn(buffer, "debouncedEmitDidStopChangingEvent");
+    t.mock.method(buffer, "debouncedEmitDidStopChangingEvent", () => {});
     editor.setText("class Outer {\n  first() { return 1; }\n  second() {}\n}\n");
     const firstEnd = editor.lineTextForBufferRow(1).length;
     const supplied = [
@@ -371,7 +405,7 @@ describe("symbol registry", () => {
       }),
     ];
     const provider = makeProvider({ getDocumentSymbols: () => supplied });
-    spyOn(provider, "getDocumentSymbols").and.callThrough();
+    t.mock.method(provider, "getDocumentSymbols");
     registry.addDocumentProviders(provider);
     const flat = await registry.getFileSymbols(editor);
     const tree = await registry.getFileSymbolTree(editor);
@@ -383,23 +417,23 @@ describe("symbol registry", () => {
     });
     try {
       for (const character of "   added text") editor.insertText(character);
-      expect(observed.length).toBeGreaterThan(1);
-      expect(observed.every(Boolean)).toBe(true);
-      expect(first.range.end.isEqual([1, firstEnd + 13])).toBe(true);
-      expect(flat[1].range).toBe(first.range);
-      expect(flat[1].position).toBe(first.position);
-      expect(supplied[1].range.end.isEqual([1, firstEnd])).toBe(true);
-      expect(supplied[1].position.isEqual([1, 2])).toBe(true);
-      expect(registry.peekFileSymbolTree(editor)).toBeNull();
-      expect(provider.getDocumentSymbols).toHaveBeenCalledTimes(1);
+      assert.ok(observed.length > 1);
+      assert.equal(observed.every(Boolean), true);
+      assert.equal(first.range.end.isEqual([1, firstEnd + 13]), true);
+      assert.equal(flat[1].range, first.range);
+      assert.equal(flat[1].position, first.position);
+      assert.equal(supplied[1].range.end.isEqual([1, firstEnd]), true);
+      assert.equal(supplied[1].position.isEqual([1, 2]), true);
+      assert.equal(registry.peekFileSymbolTree(editor), null);
+      assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
     } finally {
       subscription.dispose();
     }
   });
 
-  it("preserves cached symbol coordinates when text is replaced by identical text", async () => {
+  it("preserves cached symbol coordinates when text is replaced by identical text", async (t) => {
     const buffer = editor.getBuffer();
-    spyOn(buffer, "debouncedEmitDidStopChangingEvent");
+    t.mock.method(buffer, "debouncedEmitDidStopChangingEvent", () => {});
     editor.setText("Outer\n  inner text\n  following\nEnd\n");
     const provider = makeProvider({
       getDocumentSymbols: () => [
@@ -407,13 +441,13 @@ describe("symbol registry", () => {
         { name: "inner", position: [1, 2], range: new Range([1, 2], [1, 12]) },
       ],
     });
-    spyOn(provider, "getDocumentSymbols").and.callThrough();
+    t.mock.method(provider, "getDocumentSymbols");
     registry.addDocumentProviders(provider);
     const flat = await registry.getFileSymbols(editor);
     const tree = await registry.getFileSymbolTree(editor);
     const inner = tree[0].children[0];
-    const applied = jasmine.createSpy("applied changes");
-    const consolidated = jasmine.createSpy("consolidated changes");
+    const applied = t.mock.fn();
+    const consolidated = t.mock.fn();
     const subscriptions = [buffer.onDidApplyChanges(applied), buffer.onDidChangeText(consolidated)];
     try {
       editor.setText(editor.getText());
@@ -424,37 +458,39 @@ describe("symbol registry", () => {
         ],
         "inner text",
       );
-      expect(applied).toHaveBeenCalledTimes(2);
-      for (const [{ changes }] of applied.calls.allArgs()) {
-        expect(changes.length).toBe(1);
-        expect(changes[0].oldText).toBe(changes[0].newText);
+      assert.equal(applied.mock.callCount(), 2);
+      for (const [{ changes }] of applied.mock.calls.map((call) => call.arguments)) {
+        assert.equal(changes.length, 1);
+        assert.equal(changes[0].oldText, changes[0].newText);
       }
-      expect(consolidated).toHaveBeenCalledTimes(2);
-      expect(inner.position.isEqual([1, 2])).toBe(true);
-      expect(
+      assert.equal(consolidated.mock.callCount(), 2);
+      assert.equal(inner.position.isEqual([1, 2]), true);
+      assert.equal(
         inner.range.isEqual([
           [1, 2],
           [1, 12],
         ]),
-      ).toBe(true);
-      expect(flat[0].position.isEqual([0, 0])).toBe(true);
-      expect(
+        true,
+      );
+      assert.equal(flat[0].position.isEqual([0, 0]), true);
+      assert.equal(
         flat[0].range.isEqual([
           [0, 0],
           [3, 3],
         ]),
-      ).toBe(true);
-      expect(registry.peekFileSymbols(editor)).toBeNull();
-      expect(registry.peekFileSymbolTree(editor)).toBeNull();
-      expect(provider.getDocumentSymbols).toHaveBeenCalledTimes(1);
+        true,
+      );
+      assert.equal(registry.peekFileSymbols(editor), null);
+      assert.equal(registry.peekFileSymbolTree(editor), null);
+      assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
     } finally {
       subscriptions.forEach((subscription) => subscription.dispose());
     }
   });
 
-  it("tracks retained trees through multiline transaction edits, undo, and redo while refreshing", async () => {
+  it("tracks retained trees through multiline transaction edits, undo, and redo while refreshing", async (t) => {
     const buffer = editor.getBuffer();
-    spyOn(buffer, "debouncedEmitDidStopChangingEvent");
+    t.mock.method(buffer, "debouncedEmitDidStopChangingEvent", () => {});
     editor.setText("Outer\n  inner text\n  following\nEnd\n");
     registry.addDocumentProviders(
       makeProvider({
@@ -486,42 +522,46 @@ describe("symbol registry", () => {
         "prefix\n",
       );
     });
-    expect(inner.position.isEqual([2, 2])).toBe(true);
-    expect(
+    assert.equal(inner.position.isEqual([2, 2]), true);
+    assert.equal(
       inner.range.isEqual([
         [2, 2],
         [3, 9],
       ]),
-    ).toBe(true);
-    expect(following.position.isEqual([4, 2])).toBe(true);
-    expect(
+      true,
+    );
+    assert.equal(following.position.isEqual([4, 2]), true);
+    assert.equal(
       following.range.isEqual([
         [4, 2],
         [4, 11],
       ]),
-    ).toBe(true);
+      true,
+    );
     editor.undo();
-    expect(inner.position.isEqual([1, 2])).toBe(true);
-    expect(
+    assert.equal(inner.position.isEqual([1, 2]), true);
+    assert.equal(
       inner.range.isEqual([
         [1, 2],
         [1, 12],
       ]),
-    ).toBe(true);
-    expect(following.position.isEqual([2, 2])).toBe(true);
+      true,
+    );
+    assert.equal(following.position.isEqual([2, 2]), true);
     editor.redo();
-    expect(
+    assert.equal(
       inner.range.isEqual([
         [2, 2],
         [3, 9],
       ]),
-    ).toBe(true);
-    expect(following.position.isEqual([4, 2])).toBe(true);
+      true,
+    );
+    assert.equal(following.position.isEqual([4, 2]), true);
   });
 
-  it("moves point-only symbols once and releases retired generations", async () => {
+  it("moves point-only symbols once and releases retired generations", async (t) => {
     const buffer = editor.getBuffer();
-    spyOn(buffer, "debouncedEmitDidStopChangingEvent");
+    t.mock.method(buffer, "debouncedEmitDidStopChangingEvent", () => {});
     editor.setText("before\npoint\nafter\n");
     const providerPoint = new Point(1, 0).freeze();
     registry.addDocumentProviders(
@@ -535,14 +575,15 @@ describe("symbol registry", () => {
       ],
       "\n",
     );
-    expect(first[0].position.isEqual([2, 0])).toBe(true);
-    expect(
+    assert.equal(first[0].position.isEqual([2, 0]), true);
+    assert.equal(
       first[0].range.isEqual([
         [2, 0],
         [2, 0],
       ]),
-    ).toBe(true);
-    expect(providerPoint.isEqual([1, 0])).toBe(true);
+      true,
+    );
+    assert.equal(providerPoint.isEqual([1, 0]), true);
 
     registry.invalidateEditor(editor);
     const replacement = await registry.getFileSymbols(editor);
@@ -553,8 +594,8 @@ describe("symbol registry", () => {
       ],
       "\n",
     );
-    expect(first[0].position.isEqual([2, 0])).toBe(true);
-    expect(replacement[0].position.isEqual([2, 0])).toBe(true);
+    assert.equal(first[0].position.isEqual([2, 0]), true);
+    assert.equal(replacement[0].position.isEqual([2, 0]), true);
     registry.destroy();
     editor.setTextInBufferRange(
       [
@@ -563,10 +604,10 @@ describe("symbol registry", () => {
       ],
       "\n",
     );
-    expect(replacement[0].position.isEqual([2, 0])).toBe(true);
+    assert.equal(replacement[0].position.isEqual([2, 0]), true);
   });
 
-  it("assembles ordinary lexical hierarchies in linear containment work", async () => {
+  it("assembles ordinary lexical hierarchies in linear containment work", async (t) => {
     const count = 1000;
     const symbols = [];
     for (let index = 0; index < count; index++) {
@@ -576,15 +617,15 @@ describe("symbol registry", () => {
         range: new Range([index, 0], [count * 2 - index, 0]),
       });
     }
-    spyOn(Range.prototype, "containsRange").and.callThrough();
+    t.mock.method(Range.prototype, "containsRange");
 
     let tree = await registry.buildFileSymbolTree(symbols);
 
-    expect(tree.length).toBe(1);
-    expect(Range.prototype.containsRange.calls.count()).toBeLessThan(count * 2);
+    assert.equal(tree.length, 1);
+    assert.ok(Range.prototype.containsRange.mock.callCount() < count * 2);
   });
 
-  it("assembles point-only symbols by context and caches empty results", async () => {
+  it("assembles point-only symbols by context and caches empty results", async (t) => {
     let provider = makeProvider({
       getDocumentSymbols: () => [
         { name: "Outer", position: [0, 0] },
@@ -594,14 +635,18 @@ describe("symbol registry", () => {
     registry.addDocumentProviders(provider);
 
     let tree = await registry.getFileSymbolTree(editor);
-    expect(tree[0].children[0].name).toBe("inner");
-    expect(tree[0].range.isEmpty()).toBe(true);
+    assert.equal(tree[0].children[0].name, "inner");
+    assert.equal(tree[0].range.isEmpty(), true);
 
     registry.invalidateEditor(editor);
-    provider.getDocumentSymbols = jasmine.createSpy("getDocumentSymbols").and.returnValue([]);
-    expect(await registry.getFileSymbols(editor)).toEqual([]);
-    expect(await registry.getFileSymbolTree(editor)).toEqual([]);
-    expect(provider.getDocumentSymbols).toHaveBeenCalledTimes(1);
+    provider.getDocumentSymbols = t.mock.fn(
+      ((value) => () => {
+        return value;
+      })([]),
+    );
+    assert.deepEqual(await registry.getFileSymbols(editor), []);
+    assert.deepEqual(await registry.getFileSymbolTree(editor), []);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
   });
 
   it("uses the latest matching name or short name for context", async () => {
@@ -625,30 +670,39 @@ describe("symbol registry", () => {
       },
     ]);
 
-    expect(tree[0].children).toEqual([]);
-    expect(tree[1].children.map((symbol) => symbol.name)).toEqual(["child"]);
+    assert.deepEqual(tree[0].children, []);
+    assert.deepEqual(
+      tree[1].children.map((symbol) => symbol.name),
+      ["child"],
+    );
   });
 
-  it("preserves equal-range and non-monotonic-range parent semantics", async () => {
+  it("preserves equal-range and non-monotonic-range parent semantics", async (t) => {
     let equalTree = await registry.buildFileSymbolTree([
       { name: "first", position: new Point(0, 0), range: new Range([0, 0], [10, 0]) },
       { name: "second", position: new Point(0, 0), range: new Range([0, 0], [10, 0]) },
       { name: "child", position: new Point(1, 0), range: new Range([1, 0], [2, 0]) },
     ]);
-    expect(equalTree[0].children.map((symbol) => symbol.name)).toEqual(["child"]);
-    expect(equalTree[1].children).toEqual([]);
+    assert.deepEqual(
+      equalTree[0].children.map((symbol) => symbol.name),
+      ["child"],
+    );
+    assert.deepEqual(equalTree[1].children, []);
 
-    spyOn(registry, "buildFileSymbolTreeByScan").and.callThrough();
+    t.mock.method(registry, "buildFileSymbolTreeByScan");
     let irregularTree = await registry.buildFileSymbolTree([
       { name: "narrow", position: new Point(0, 0), range: new Range([5, 0], [20, 0]) },
       { name: "wide", position: new Point(1, 0), range: new Range([0, 0], [30, 0]) },
       { name: "child", position: new Point(2, 0), range: new Range([6, 0], [7, 0]) },
     ]);
-    expect(registry.buildFileSymbolTreeByScan).toHaveBeenCalledTimes(1);
-    expect(irregularTree[0].children.map((symbol) => symbol.name)).toEqual(["child"]);
+    assert.equal(registry.buildFileSymbolTreeByScan.mock.callCount(), 1);
+    assert.deepEqual(
+      irregularTree[0].children.map((symbol) => symbol.name),
+      ["child"],
+    );
   });
 
-  it("skips completed sibling ranges even after a provider reports an out-of-order start", async () => {
+  it("skips completed sibling ranges even after a provider reports an out-of-order start", async (t) => {
     const count = 2048;
     const entry = (name, start, end) => ({
       name,
@@ -662,36 +716,36 @@ describe("symbol registry", () => {
       ...Array.from({ length: count }, (_, row) => entry(String(row), row + 4, row + 5)),
       { ...entry("point", count + 6, count + 6), context: "earlier" },
     ];
-    const checks = spyOn(Range.prototype, "containsRange").and.callThrough();
+    const checks = t.mock.method(Range.prototype, "containsRange");
     const [scope] = await registry.buildFileSymbolTree(symbols);
-    expect(scope.children.length).toBe(count + 2);
-    expect(scope.children[1].children[0].name).toBe("point");
-    expect(checks.calls.count()).toBeLessThan(count * 3);
+    assert.equal(scope.children.length, count + 2);
+    assert.equal(scope.children[1].children[0].name, "point");
+    assert.ok(checks.mock.callCount() < count * 3);
   });
 
-  it("keeps peek passive while a large hierarchy is being prepared", async () => {
+  it("keeps peek passive while a large hierarchy is being prepared", async (t) => {
     const supplied = Array.from({ length: 10000 }, (_, row) => ({
       name: `symbol-${row}`,
       position: [row, 0],
     }));
     registry.addDocumentProviders(makeProvider({ getDocumentSymbols: () => supplied }));
     await registry.getFileSymbols(editor);
-    spyOn(registry, "buildFileSymbolTree").and.callThrough();
-    expect(registry.peekFileSymbolTree(editor)).toBeNull();
-    expect(registry.buildFileSymbolTree).not.toHaveBeenCalled();
+    t.mock.method(registry, "buildFileSymbolTree");
+    assert.equal(registry.peekFileSymbolTree(editor), null);
+    assert.equal(registry.buildFileSymbolTree.mock.callCount(), 0);
     const first = registry.getFileSymbolTree(editor);
     const second = registry.getFileSymbolTree(editor);
     await Promise.resolve();
-    expect(registry.peekFileSymbolTree(editor)).toBeNull();
+    assert.equal(registry.peekFileSymbolTree(editor), null);
     const [tree, shared] = await Promise.all([first, second]);
-    expect(tree.length).toBe(supplied.length);
-    expect(shared).toBe(tree);
-    expect(registry.peekFileSymbolTree(editor)).toBe(tree);
-    expect(registry.buildFileSymbolTree).toHaveBeenCalledTimes(1);
+    assert.equal(tree.length, supplied.length);
+    assert.equal(shared, tree);
+    assert.equal(registry.peekFileSymbolTree(editor), tree);
+    assert.equal(registry.buildFileSymbolTree.mock.callCount(), 1);
   });
 
-  it("discards document normalization interrupted by a new edit", async () => {
-    spyOn(editor.getBuffer(), "debouncedEmitDidStopChangingEvent");
+  it("discards document normalization interrupted by a new edit", async (t) => {
+    t.mock.method(editor.getBuffer(), "debouncedEmitDidStopChangingEvent", () => {});
     registry.addDocumentProviders(
       makeProvider({
         getDocumentSymbols: () =>
@@ -700,29 +754,29 @@ describe("symbol registry", () => {
     );
     const normalize = registry.normalizeSymbol;
     let scheduled = false;
-    spyOn(registry, "normalizeSymbol").and.callFake(function (...args) {
+    t.mock.method(registry, "normalizeSymbol", function (...args) {
       if (!scheduled) {
         scheduled = true;
         setImmediate(() => editor.insertText(" "));
       }
       return normalize.apply(this, args);
     });
-    expect(await registry.getFileSymbols(editor)).toBeNull();
-    expect(registry.peekFileSymbols(editor)).toBeNull();
-    expect(registry.normalizeSymbol.calls.count()).toBeLessThan(10000);
+    assert.equal(await registry.getFileSymbols(editor), null);
+    assert.equal(registry.peekFileSymbols(editor), null);
+    assert.ok(registry.normalizeSymbol.mock.callCount() < 10000);
   });
 
-  it("does not publish coordinates prepared for a revision invalidated during indexing", async () => {
-    spyOn(editor.getBuffer(), "debouncedEmitDidStopChangingEvent");
+  it("does not publish coordinates prepared for a revision invalidated during indexing", async (t) => {
+    t.mock.method(editor.getBuffer(), "debouncedEmitDidStopChangingEvent", () => {});
     registry.addDocumentProviders(
       makeProvider({
         getDocumentSymbols: () =>
           Array.from({ length: 512 }, (_, row) => ({ name: `s-${row}`, position: [row, 0] })),
       }),
     );
-    const track = require("../lib/track-symbol-coordinates");
+    const track = require("../../lib/track-symbol-coordinates");
     const prepare = track.prepare;
-    spyOn(track, "prepare").and.callFake(function* (symbols) {
+    t.mock.method(track, "prepare", function* (symbols) {
       const iterator = prepare(symbols);
       try {
         yield iterator.next().value;
@@ -732,13 +786,13 @@ describe("symbol registry", () => {
         iterator.return();
       }
     });
-    expect(await registry.getFileSymbols(editor)).toBeNull();
-    expect(registry.peekFileSymbols(editor)).toBeNull();
-    expect(registry.trackedBundles.has(editor)).toBeFalse();
+    assert.equal(await registry.getFileSymbols(editor), null);
+    assert.equal(registry.peekFileSymbols(editor), null);
+    assert.equal(registry.trackedBundles.has(editor), false);
   });
 
-  it("discards an interrupted hierarchy without publishing a partial tree", async () => {
-    spyOn(editor.getBuffer(), "debouncedEmitDidStopChangingEvent");
+  it("discards an interrupted hierarchy without publishing a partial tree", async (t) => {
+    t.mock.method(editor.getBuffer(), "debouncedEmitDidStopChangingEvent", () => {});
     registry.addDocumentProviders(
       makeProvider({
         getDocumentSymbols: () =>
@@ -747,19 +801,19 @@ describe("symbol registry", () => {
     );
     await registry.getFileSymbols(editor);
     const build = registry.buildFileSymbolTree;
-    spyOn(registry, "buildFileSymbolTree").and.callFake((symbols, options) =>
+    t.mock.method(registry, "buildFileSymbolTree", (symbols, options) =>
       build.call(registry, symbols, {
         ...options,
         yieldTask: async () => editor.insertText(" "),
       }),
     );
-    expect(await registry.getFileSymbolTree(editor)).toBeNull();
-    expect(registry.peekFileSymbols(editor)).toBeNull();
-    expect(registry.peekFileSymbolTree(editor)).toBeNull();
-    expect(registry.trackedBundles.get(editor).tree).toBeNull();
+    assert.equal(await registry.getFileSymbolTree(editor), null);
+    assert.equal(registry.peekFileSymbols(editor), null);
+    assert.equal(registry.peekFileSymbolTree(editor), null);
+    assert.equal(registry.trackedBundles.get(editor).tree, null);
   });
 
-  it("rebuilds an unchanged source hierarchy after switching away during preparation", async () => {
+  it("rebuilds an unchanged source hierarchy after switching away during preparation", async (t) => {
     registry.addDocumentProviders(
       makeProvider({
         packageName: "source-a",
@@ -771,18 +825,18 @@ describe("symbol registry", () => {
     await registry.setDocumentSource(editor, "source-a");
     const flat = await registry.getFileSymbols(editor);
     const build = registry.buildFileSymbolTree;
-    spyOn(registry, "buildFileSymbolTree").and.callFake((symbols, options) =>
+    t.mock.method(registry, "buildFileSymbolTree", (symbols, options) =>
       build.call(registry, symbols, {
         ...options,
         yieldTask: () => registry.setDocumentSource(editor, "source-b"),
       }),
     );
-    expect(await registry.getFileSymbolTree(editor)).toBeNull();
-    registry.buildFileSymbolTree.and.callThrough();
+    assert.equal(await registry.getFileSymbolTree(editor), null);
+    registry.buildFileSymbolTree.mock.mockImplementation(build);
     await registry.setDocumentSource(editor, "source-a");
-    expect(await registry.getFileSymbols(editor)).toBe(flat);
-    expect((await registry.getFileSymbolTree(editor)).length).toBe(flat.length);
-    expect(registry.buildFileSymbolTree).toHaveBeenCalledTimes(2);
+    assert.equal(await registry.getFileSymbols(editor), flat);
+    assert.equal((await registry.getFileSymbolTree(editor)).length, flat.length);
+    assert.equal(registry.buildFileSymbolTree.mock.callCount(), 2);
   });
 
   it("aborts the in-flight run on invalidation and resolves it null", async () => {
@@ -799,22 +853,22 @@ describe("symbol registry", () => {
     registry.onDidInvalidateFileSymbols((bundle) => events.push(bundle));
 
     let promise = registry.getFileSymbols(editor);
-    expect(registry.inflight.has(editor)).toBe(true);
+    assert.equal(registry.inflight.has(editor), true);
     registry.invalidateEditor(editor);
 
-    expect(await promise).toBeNull();
-    expect(events.length).toBe(1);
-    expect(events[0].editor).toBe(editor);
-    expect(events[0].provider).toBeNull();
+    assert.equal(await promise, null);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].editor, editor);
+    assert.equal(events[0].provider, null);
   });
 
   for (const outcome of ["rejects a stale projection", "returns stale symbols"]) {
-    it(`aborts on the first text edit when a provider ${outcome}`, async () => {
+    it(`aborts on the first text edit when a provider ${outcome}`, async (t) => {
       const buffer = editor.getBuffer();
       // Drive the idle event explicitly so the response settles while the
       // buffer is still changing, regardless of the test machine's speed.
-      spyOn(buffer, "debouncedEmitDidStopChangingEvent");
-      spyOn(console, "error");
+      t.mock.method(buffer, "debouncedEmitDidStopChangingEvent", () => {});
+      t.mock.method(console, "error", () => {});
       let providerSignal, resolveSymbols, rejectSymbols;
       const provider = makeProvider({
         getDocumentSymbols(_editor, { signal }) {
@@ -833,40 +887,43 @@ describe("symbol registry", () => {
       await conditionPromise(() => resolveSymbols);
       buffer.append("updated");
 
-      expect(providerSignal.aborted).toBe(true);
-      expect(events).toEqual([]);
+      assert.equal(providerSignal.aborted, true);
+      assert.deepEqual(events, []);
       if (outcome === "rejects a stale projection") {
         rejectSymbols(Object.assign(new Error("projection changed"), { code: "PROJECTION_STALE" }));
       } else {
         resolveSymbols([{ name: "stale", position: new Point(0, 0) }]);
       }
-      expect(await pending).toBeNull();
-      expect(registry.peekFileSymbols(editor)).toBeNull();
-      expect(registry.inflight.has(editor)).toBe(false);
-      expect(console.error).not.toHaveBeenCalled();
-      expect(events).toEqual([]);
+      assert.equal(await pending, null);
+      assert.equal(registry.peekFileSymbols(editor), null);
+      assert.equal(registry.inflight.has(editor), false);
+      assert.equal(console.error.mock.callCount(), 0);
+      assert.deepEqual(events, []);
 
       buffer.emitDidStopChangingEvent();
-      expect(events).toEqual([{ editor, provider: null }]);
-      spyOn(provider, "getDocumentSymbols").and.callFake((currentEditor) => [
+      assert.deepEqual(events, [{ editor, provider: null }]);
+      t.mock.method(provider, "getDocumentSymbols", (currentEditor) => [
         { name: currentEditor.getText(), position: new Point(0, 0) },
       ]);
       const current = await registry.getFileSymbols(editor);
-      expect(current.map(({ name }) => name)).toEqual(["updated"]);
-      expect(registry.peekFileSymbols(editor)).toBe(current);
-      expect(await registry.getFileSymbols(editor)).toBe(current);
-      expect(provider.getDocumentSymbols).toHaveBeenCalledTimes(1);
+      assert.deepEqual(
+        current.map(({ name }) => name),
+        ["updated"],
+      );
+      assert.equal(registry.peekFileSymbols(editor), current);
+      assert.equal(await registry.getFileSymbols(editor), current);
+      assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
     });
   }
 
-  it("cancels pending provider selection on a text edit before requesting symbols", async () => {
+  it("cancels pending provider selection on a text edit before requesting symbols", async (t) => {
     const buffer = editor.getBuffer();
-    spyOn(buffer, "debouncedEmitDidStopChangingEvent");
+    t.mock.method(buffer, "debouncedEmitDidStopChangingEvent", () => {});
     let resolveCapability;
     const provider = makeProvider({
       score: () => new Promise((resolve) => (resolveCapability = resolve)),
     });
-    spyOn(provider, "getDocumentSymbols").and.callThrough();
+    t.mock.method(provider, "getDocumentSymbols");
     registry.addDocumentProviders(provider);
 
     const pending = registry.getFileSymbols(editor);
@@ -874,30 +931,36 @@ describe("symbol registry", () => {
     buffer.append("updated");
     resolveCapability(true);
 
-    expect(await pending).toBeNull();
-    expect(provider.getDocumentSymbols).not.toHaveBeenCalled();
-    expect(registry.peekFileSymbols(editor)).toBeNull();
+    assert.equal(await pending, null);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 0);
+    assert.equal(registry.peekFileSymbols(editor), null);
 
     buffer.emitDidStopChangingEvent();
-    spyOn(provider, "score").and.returnValue(true);
+    t.mock.method(provider, "score", () => true);
     const current = await registry.getFileSymbols(editor);
-    expect(current.map(({ name }) => name)).toEqual(["one"]);
-    expect(registry.peekFileSymbols(editor)).toBe(current);
-    expect(provider.getDocumentSymbols).toHaveBeenCalledTimes(1);
+    assert.deepEqual(
+      current.map(({ name }) => name),
+      ["one"],
+    );
+    assert.equal(registry.peekFileSymbols(editor), current);
+    assert.equal(provider.getDocumentSymbols.mock.callCount(), 1);
   });
 
   it("invalidates on save through the editor wiring", async () => {
     registry.addDocumentProviders(makeProvider());
     await registry.getFileSymbols(editor);
-    expect(registry.peekFileSymbols(editor)).not.toBeNull();
+    assert.notEqual(registry.peekFileSymbols(editor), null);
 
     let events = [];
     registry.onDidInvalidateFileSymbols((bundle) => events.push(bundle));
     await editor.saveAs(path.join(temp.mkdirSync("symbol-registry-"), "sample.txt"));
 
-    expect(registry.peekFileSymbols(editor)).toBeNull();
-    expect(events.length).toBeGreaterThan(0);
-    expect(events.every((bundle) => bundle.editor === editor)).toBe(true);
+    assert.equal(registry.peekFileSymbols(editor), null);
+    assert.ok(events.length > 0);
+    assert.equal(
+      events.every((bundle) => bundle.editor === editor),
+      true,
+    );
   });
 
   it("replaces a removed chosen provider with the next contender", async () => {
@@ -914,13 +977,17 @@ describe("symbol registry", () => {
       getDocumentSymbols: () => [{ name: "second", position: new Point(0, 0) }],
     });
     registry.addDocumentProviders(first, second);
-    expect((await registry.getFileSymbols(editor)).map((symbol) => symbol.name)).toEqual(["first"]);
+    assert.deepEqual(
+      (await registry.getFileSymbols(editor)).map((symbol) => symbol.name),
+      ["first"],
+    );
 
     registry.removeDocumentProviders(first);
 
-    expect((await registry.getFileSymbols(editor)).map((symbol) => symbol.name)).toEqual([
-      "second",
-    ]);
+    assert.deepEqual(
+      (await registry.getFileSymbols(editor)).map((symbol) => symbol.name),
+      ["second"],
+    );
   });
 
   it("replaces the cached chosen when a stronger contender arrives", async () => {
@@ -941,9 +1008,10 @@ describe("symbol registry", () => {
     });
     registry.addDocumentProviders(second);
 
-    expect((await registry.getFileSymbols(editor)).map((symbol) => symbol.name)).toEqual([
-      "second",
-    ]);
+    assert.deepEqual(
+      (await registry.getFileSymbols(editor)).map((symbol) => symbol.name),
+      ["second"],
+    );
   });
 
   it("reselects the chosen winner after its own invalidation", async () => {
@@ -968,12 +1036,13 @@ describe("symbol registry", () => {
     firstScore = 0;
     emitter.emit("clear", { editor });
 
-    expect((await registry.getFileSymbols(editor)).map((symbol) => symbol.name)).toEqual([
-      "second",
-    ]);
+    assert.deepEqual(
+      (await registry.getFileSymbols(editor)).map((symbol) => symbol.name),
+      ["second"],
+    );
   });
 
-  it("does not cache a provider failure as an empty file", async () => {
+  it("does not cache a provider failure as an empty file", async (t) => {
     let fail = true;
     const provider = makeProvider({
       getDocumentSymbols() {
@@ -982,12 +1051,15 @@ describe("symbol registry", () => {
       },
     });
     registry.addDocumentProviders(provider);
-    spyOn(console, "error");
+    t.mock.method(console, "error", () => {});
 
-    expect(await registry.getFileSymbols(editor)).toBeNull();
-    expect(registry.peekFileSymbols(editor)).toBeNull();
+    assert.equal(await registry.getFileSymbols(editor), null);
+    assert.equal(registry.peekFileSymbols(editor), null);
     fail = false;
-    expect((await registry.getFileSymbols(editor)).map(({ name }) => name)).toEqual(["recovered"]);
+    assert.deepEqual(
+      (await registry.getFileSymbols(editor)).map(({ name }) => name),
+      ["recovered"],
+    );
   });
 
   it("derives a position for range-only symbols and sorts file results", async () => {
@@ -1001,13 +1073,16 @@ describe("symbol registry", () => {
     );
 
     let symbols = await registry.getFileSymbols(editor);
-    expect(symbols.map((s) => s.name)).toEqual(["earlier", "later"]);
-    expect(symbols[1].position.isEqual(new Point(5, 0))).toBe(true);
-    expect(symbols[0].providerId).toBe("symbol-provider-stub");
+    assert.deepEqual(
+      symbols.map((s) => s.name),
+      ["earlier", "later"],
+    );
+    assert.equal(symbols[1].position.isEqual(new Point(5, 0)), true);
+    assert.equal(symbols[0].providerId, "symbol-provider-stub");
   });
 
-  it("accepts Point/Range-compatible spellings and normalizes to instances", async () => {
-    let warnings = spyOn(console, "warn");
+  it("accepts Point/Range-compatible spellings and normalizes to instances", async (t) => {
+    let warnings = t.mock.method(console, "warn", () => {});
     registry.addDocumentProviders(
       makeProvider({
         getDocumentSymbols: () => [
@@ -1031,29 +1106,32 @@ describe("symbol registry", () => {
     );
 
     let symbols = await registry.getFileSymbols(editor);
-    expect(symbols.map((s) => s.name)).toEqual(["object", "array", "array-range"]);
-    for (let symbol of symbols) expect(symbol.position instanceof Point).toBe(true);
-    for (let symbol of symbols) expect(symbol.range instanceof Range).toBe(true);
-    expect(symbols[1].position.isEqual(new Point(2, 4))).toBe(true);
-    expect(symbols[2].range instanceof Range).toBe(true);
-    expect(symbols[2].position.isEqual(new Point(3, 0))).toBe(true);
-    expect(warnings).toHaveBeenCalledTimes(3);
+    assert.deepEqual(
+      symbols.map((s) => s.name),
+      ["object", "array", "array-range"],
+    );
+    for (let symbol of symbols) assert.equal(symbol.position instanceof Point, true);
+    for (let symbol of symbols) assert.equal(symbol.range instanceof Range, true);
+    assert.equal(symbols[1].position.isEqual(new Point(2, 4)), true);
+    assert.equal(symbols[2].range instanceof Range, true);
+    assert.equal(symbols[2].position.isEqual(new Point(3, 0)), true);
+    assert.equal(warnings.mock.callCount(), 3);
   });
 
   it("drops editor state and listeners when the editor is destroyed", async () => {
     registry.addDocumentProviders(makeProvider());
     await registry.getFileSymbols(editor);
-    expect(registry.editorSubscriptions.has(editor)).toBe(true);
-    expect(registry.cache.has(editor)).toBe(true);
+    assert.equal(registry.editorSubscriptions.has(editor), true);
+    assert.equal(registry.cache.has(editor), true);
 
     editor.destroy();
 
-    expect(registry.editorSubscriptions.has(editor)).toBe(false);
-    expect(registry.cache.has(editor)).toBe(false);
-    expect(registry.stale.has(editor)).toBe(false);
-    expect(registry.inflight.has(editor)).toBe(false);
+    assert.equal(registry.editorSubscriptions.has(editor), false);
+    assert.equal(registry.cache.has(editor), false);
+    assert.equal(registry.stale.has(editor), false);
+    assert.equal(registry.inflight.has(editor), false);
     registry.getDocumentSourceState(editor);
-    expect(registry.editorSourceKeys.has(editor)).toBe(false);
+    assert.equal(registry.editorSourceKeys.has(editor), false);
   });
 
   it("stops listening to a removed provider's cache-clear events", async () => {
@@ -1067,20 +1145,20 @@ describe("symbol registry", () => {
     let events = [];
     registry.onDidInvalidateFileSymbols((bundle) => events.push(bundle));
     emitter.emit("clear", { editor });
-    expect(events.length).toBe(0);
+    assert.ok(events.length === 0);
   });
 
   it("is inert after destroy", async () => {
     registry.addDocumentProviders(makeProvider());
     await registry.getFileSymbols(editor);
     registry.destroy();
-    expect(registry.editorSubscriptions.size).toBe(0);
-    expect(registry.cache.size).toBe(0);
-    expect(registry.stale.size).toBe(0);
-    expect(registry.inflight.size).toBe(0);
-    expect(await registry.getFileSymbols(editor)).toBeNull();
-    expect(await registry.searchWorkspace("que")).toBeNull();
-    expect(await registry.findDefinitions(editor)).toBeNull();
+    assert.ok(registry.editorSubscriptions.size === 0);
+    assert.ok(registry.cache.size === 0);
+    assert.ok(registry.stale.size === 0);
+    assert.ok(registry.inflight.size === 0);
+    assert.equal(await registry.getFileSymbols(editor), null);
+    assert.equal(await registry.searchWorkspace("que"), null);
+    assert.equal(await registry.findDefinitions(editor), null);
   });
 });
 
@@ -1102,7 +1180,10 @@ describe("symbol provider broker selection", () => {
     broker.add("document", second);
     answer(true);
 
-    expect((await selection).map((source) => source.provider)).toEqual([first]);
+    assert.deepEqual(
+      (await selection).map((source) => source.provider),
+      [first],
+    );
     broker.destroy();
   });
 
@@ -1115,7 +1196,7 @@ describe("symbol provider broker selection", () => {
       },
     });
     broker.add("document", broken);
-    expect(await broker.documentSources(editor)).toEqual([]);
+    assert.deepEqual(await broker.documentSources(editor), []);
     broker.destroy();
   });
 
@@ -1129,7 +1210,7 @@ describe("symbol provider broker selection", () => {
 
     broker.destroy();
 
-    expect(broker.subscriptions.document.size).toBe(0);
-    expect(broker.providers.document).toEqual([]);
+    assert.ok(broker.subscriptions.document.size === 0);
+    assert.deepEqual(broker.providers.document, []);
   });
 });

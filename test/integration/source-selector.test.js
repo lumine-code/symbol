@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const { Emitter } = require("lumine");
 let SourceStatusView, SourceListView;
 
@@ -84,10 +87,10 @@ describe("document symbol source selector", () => {
 
   let editor, registry, statusView, listView, statusBar;
 
-  beforeEach(async () => {
-    SourceStatusView = require("../lib/source-status-view");
-    SourceListView = require("../lib/source-list-view");
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+  beforeEach(async (t) => {
+    SourceStatusView = require("../../lib/source-status-view");
+    SourceListView = require("../../lib/source-list-view");
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     lumine.config.set("symbol.showStatusBarItem", true);
     lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", true);
     await lumine.packages.activatePackage("status-bar");
@@ -98,8 +101,8 @@ describe("document symbol source selector", () => {
       .forWindow(lumine.workspace.getMainWindow());
     editor = await lumine.workspace.open();
     registry = registryStub();
-    spyOn(registry, "getFileSymbols").and.callThrough();
-    spyOn(registry, "setDocumentSource").and.callThrough();
+    t.mock.method(registry, "getFileSymbols");
+    t.mock.method(registry, "setDocumentSource");
   });
 
   afterEach(async () => {
@@ -110,74 +113,102 @@ describe("document symbol source selector", () => {
     listView = null;
   });
 
-  it("shows a source-loading failure and clears it after recovery", async () => {
-    spyOn(registry, "listDocumentSources").and.rejectWith(new Error("backend unavailable"));
+  it("shows a source-loading failure and clears it after recovery", async (t) => {
+    t.mock.method(
+      registry,
+      "listDocumentSources",
+      ((value) => () => {
+        return Promise.reject(value);
+      })(new Error("backend unavailable")),
+    );
     listView = new SourceListView(registry);
     await listView.toggle(editor);
-    expect(listView.selectList.getStatus()).toEqual({
+    assert.deepEqual(listView.selectList.getStatus(), {
       type: "error",
       message: "Unable to list symbol sources.",
     });
-    registry.listDocumentSources.and.resolveTo(registry.sources);
+    registry.listDocumentSources.mock.mockImplementation(
+      ((value) => () => {
+        return Promise.resolve(value);
+      })(registry.sources),
+    );
     await listView.refresh();
-    expect(listView.selectList.getStatus()).toBeNull();
+    assert.equal(listView.selectList.getStatus(), null);
   });
 
   it("places the source directly after the grammar tile on either side", async () => {
     statusView = new SourceStatusView(statusBar, registry, () => {});
     await render();
     const grammar = document.querySelector(".grammar-status");
-    expect(grammar.nextElementSibling).toBe(statusView.element);
-    expect(statusView.tile.getPriority()).toBe(405);
-    expect(statusBar.getRightTiles().map((tile) => tile.getItem())).toContain(statusView.element);
+    assert.equal(grammar.nextElementSibling, statusView.element);
+    assert.equal(statusView.tile.getPriority(), 405);
+    assert.ok(
+      statusBar
+        .getRightTiles()
+        .map((tile) => tile.getItem())
+        .includes(statusView.element),
+    );
 
     lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
-    expect(grammar.nextElementSibling).toBe(statusView.element);
-    expect(statusView.tile.getPriority()).toBe(330);
-    expect(statusBar.getLeftTiles().map((tile) => tile.getItem())).toContain(statusView.element);
-    expect(statusBar.getRightTiles().map((tile) => tile.getItem())).not.toContain(
-      statusView.element,
+    assert.equal(grammar.nextElementSibling, statusView.element);
+    assert.equal(statusView.tile.getPriority(), 330);
+    assert.ok(
+      statusBar
+        .getLeftTiles()
+        .map((tile) => tile.getItem())
+        .includes(statusView.element),
+    );
+    assert.ok(
+      !statusBar
+        .getRightTiles()
+        .map((tile) => tile.getItem())
+        .includes(statusView.element),
     );
   });
 
   it("keeps the effective source visible for a successful empty symbol result", async () => {
     statusView = new SourceStatusView(statusBar, registry, () => {});
     await render();
-    expect(registry.getFileSymbols).toHaveBeenCalledWith(editor);
-    expect(await registry.getFileSymbols(editor)).toEqual([]);
-    expect(statusView.button.textContent).toBe("TS");
-    expect(statusView.button.getAttribute("aria-label")).toBe("This file uses Tree-sitter symbols");
-    expect(registry.getDocumentSourceState(editor).mode).toBe("auto");
+    assert.ok(
+      registry.getFileSymbols.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [editor]),
+      ),
+    );
+    assert.deepEqual(await registry.getFileSymbols(editor), []);
+    assert.equal(statusView.button.textContent, "TS");
+    assert.equal(
+      statusView.button.getAttribute("aria-label"),
+      "This file uses Tree-sitter symbols",
+    );
+    assert.equal(registry.getDocumentSourceState(editor).mode, "auto");
   });
 
   it("toggles the tile setting without requesting any symbols", async () => {
     statusView = new SourceStatusView(statusBar, registry, () => {});
     await render();
-    registry.getFileSymbols.calls.reset();
+    registry.getFileSymbols.mock.resetCalls();
     lumine.config.set("symbol.showStatusBarItem", false);
-    expect(statusView.tile).toBeNull();
-    expect(statusView.element.isConnected).toBe(false);
+    assert.equal(statusView.tile, null);
+    assert.equal(statusView.element.isConnected, false);
     lumine.config.set("symbol.showStatusBarItem", true);
     await render();
-    expect(statusView.element.isConnected).toBe(true);
-    expect(statusView.button.textContent).toBe("TS");
-    expect(registry.getFileSymbols).not.toHaveBeenCalled();
+    assert.equal(statusView.element.isConnected, true);
+    assert.equal(statusView.button.textContent, "TS");
+    assert.equal(registry.getFileSymbols.mock.callCount(), 0);
   });
 
   it("updates the short label and full tooltip after a source selection changes", async () => {
     statusView = new SourceStatusView(statusBar, registry, () => {});
     registry.setDocumentSource(editor, languageServer.id);
     await render();
-    expect(statusView.button.textContent).toBe("LS");
-    expect(statusView.button.getAttribute("aria-label")).toBe(
+    assert.equal(statusView.button.textContent, "LS");
+    assert.equal(
+      statusView.button.getAttribute("aria-label"),
       "This file uses SOFiSTiK Language Server symbols",
     );
-    expect(registry.getDocumentSourceState(editor).mode).toBe("manual");
-    expect(registry.getDocumentSourceState(editor).scope).toBe("file");
-    expect(statusView.button.getAttribute("aria-label")).toBe(
-      statusView.button.getAttribute("aria-label"),
-    );
-    expect(statusView.button.getAttribute("aria-haspopup")).toBe("dialog");
+    assert.equal(registry.getDocumentSourceState(editor).mode, "manual");
+    assert.equal(registry.getDocumentSourceState(editor).scope, "file");
+    assert.equal(statusView.button.getAttribute("aria-haspopup"), "dialog");
   });
 
   it("distinguishes pending, unavailable and failed source states", async () => {
@@ -196,12 +227,12 @@ describe("document symbol source selector", () => {
         message: "Details",
       });
       await render();
-      expect(statusView.button.textContent).toBe(label);
-      expect(statusView.button.getAttribute("aria-label")).toContain(text);
+      assert.equal(statusView.button.textContent, label);
+      assert.ok(statusView.button.getAttribute("aria-label").includes(text));
       if (["unavailable", "error"].includes(status)) {
-        expect(statusView.button.getAttribute("aria-label")).toContain("Details");
+        assert.ok(statusView.button.getAttribute("aria-label").includes("Details"));
       } else {
-        expect(statusView.button.getAttribute("aria-label")).toBe(text);
+        assert.equal(statusView.button.getAttribute("aria-label"), text);
       }
     }
   });
@@ -209,7 +240,7 @@ describe("document symbol source selector", () => {
   it("retains the previous label until a synchronous source candidate is known", async () => {
     statusView = new SourceStatusView(statusBar, registry, () => {});
     await render();
-    expect(statusView.button.textContent).toBe("TS");
+    assert.equal(statusView.button.textContent, "TS");
     for (const [status, source, label, name] of [
       ["idle", null, "TS", "Tree-sitter"],
       ["loading", languageServer, "LS", "SOFiSTiK Language Server"],
@@ -217,9 +248,9 @@ describe("document symbol source selector", () => {
     ]) {
       registry.setState(editor, { mode: "auto", sourceId: null, source, status });
       await render();
-      expect(statusView.button.textContent).toBe(label);
-      expect(statusView.element.style.display).toBe("");
-      expect(statusView.button.getAttribute("aria-label")).toBe(`This file uses ${name} symbols`);
+      assert.equal(statusView.button.textContent, label);
+      assert.equal(statusView.element.style.display, "");
+      assert.equal(statusView.button.getAttribute("aria-label"), `This file uses ${name} symbols`);
     }
     registry.setState(editor, {
       mode: "auto",
@@ -228,8 +259,9 @@ describe("document symbol source selector", () => {
       status: "ready",
     });
     await render();
-    expect(statusView.button.textContent).toBe("LS");
-    expect(statusView.button.getAttribute("aria-label")).toBe(
+    assert.equal(statusView.button.textContent, "LS");
+    assert.equal(
+      statusView.button.getAttribute("aria-label"),
       "This file uses SOFiSTiK Language Server symbols",
     );
   });
@@ -238,8 +270,8 @@ describe("document symbol source selector", () => {
     registry.setState(editor, { mode: "auto", sourceId: null, source: null, status: "loading" });
     statusView = new SourceStatusView(statusBar, registry, () => {});
     await render();
-    expect(statusView.element.style.display).toBe("none");
-    expect(statusView.button.textContent).toBe("");
+    assert.equal(statusView.element.style.display, "none");
+    assert.equal(statusView.button.textContent, "");
     registry.setState(editor, {
       mode: "auto",
       sourceId: null,
@@ -247,9 +279,12 @@ describe("document symbol source selector", () => {
       status: "loading",
     });
     await render();
-    expect(statusView.element.style.display).toBe("");
-    expect(statusView.button.textContent).toBe("TS");
-    expect(statusView.button.getAttribute("aria-label")).toBe("This file uses Tree-sitter symbols");
+    assert.equal(statusView.element.style.display, "");
+    assert.equal(statusView.button.textContent, "TS");
+    assert.equal(
+      statusView.button.getAttribute("aria-label"),
+      "This file uses Tree-sitter symbols",
+    );
     registry.setState(editor, {
       mode: "auto",
       sourceId: null,
@@ -257,8 +292,9 @@ describe("document symbol source selector", () => {
       status: "ready",
     });
     await render();
-    expect(statusView.button.textContent).toBe("LS");
-    expect(statusView.button.getAttribute("aria-label")).toBe(
+    assert.equal(statusView.button.textContent, "LS");
+    assert.equal(
+      statusView.button.getAttribute("aria-label"),
       "This file uses SOFiSTiK Language Server symbols",
     );
   });
@@ -281,16 +317,20 @@ describe("document symbol source selector", () => {
     try {
       pane.activateItem(item);
       await render();
-      expect(lumine.workspace.getActiveTextEditor()).toBeUndefined();
-      expect(statusView.editor).toBe(embedded);
-      expect(statusView.button.textContent).toBe("LS");
-      expect(registry.getFileSymbols).toHaveBeenCalledWith(embedded);
+      assert.equal(lumine.workspace.getActiveTextEditor(), undefined);
+      assert.equal(statusView.editor, embedded);
+      assert.equal(statusView.button.textContent, "LS");
+      assert.ok(
+        registry.getFileSymbols.mock.calls.some((call) =>
+          isDeepStrictEqual(call.arguments, [embedded]),
+        ),
+      );
       const noEditor = document.createElement("div");
       noEditor.getTitle = () => "Preview";
       noEditor.canCopy = () => false;
       pane.activateItem(noEditor);
       await render();
-      expect(statusView.element.style.display).toBe("none");
+      assert.equal(statusView.element.style.display, "none");
     } finally {
       pane.activateItem(editor);
       embedded.destroy();
@@ -299,7 +339,7 @@ describe("document symbol source selector", () => {
 
   it("ignores completion of a previous editor request", async () => {
     let finish;
-    registry.getFileSymbols.and.callFake((target) =>
+    registry.getFileSymbols.mock.mockImplementation((target) =>
       target === editor ? new Promise((resolve) => (finish = resolve)) : Promise.resolve([]),
     );
     statusView = new SourceStatusView(statusBar, registry, () => {});
@@ -313,82 +353,90 @@ describe("document symbol source selector", () => {
     await render();
     finish([]);
     await render();
-    expect(statusView.editor).toBe(other);
-    expect(statusView.button.textContent).toBe("LS");
+    assert.equal(statusView.editor, other);
+    assert.equal(statusView.button.textContent, "LS");
   });
 
-  it("opens the selector for the editor the tile describes and disposes its hooks", async () => {
-    const show = jasmine.createSpy("show");
+  it("opens the selector for the editor the tile describes and disposes its hooks", async (t) => {
+    const show = t.mock.fn();
     statusView = new SourceStatusView(statusBar, registry, show);
     await render();
     statusView.button.click();
-    expect(show).toHaveBeenCalledWith(editor);
-    registry.getFileSymbols.calls.reset();
+    assert.ok(show.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    registry.getFileSymbols.mock.resetCalls();
     const element = statusView.element;
     statusView.destroy();
     registry.emitter.emit("invalidate", { editor });
     lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
     await render();
-    expect(element.isConnected).toBe(false);
-    expect(registry.getFileSymbols).not.toHaveBeenCalled();
+    assert.equal(element.isConnected, false);
+    assert.equal(registry.getFileSymbols.mock.callCount(), 0);
   });
 
-  it("opens once from the whole tile or its keyboard button and preserves editor focus", async () => {
-    const show = jasmine.createSpy("show");
+  it("opens once from the whole tile or its keyboard button and preserves editor focus", async (t) => {
+    const show = t.mock.fn();
     statusView = new SourceStatusView(statusBar, registry, show);
     await render();
     statusView.element.click();
-    expect(show).toHaveBeenCalledOnceWith(editor);
+    assert.deepEqual(
+      show.mock.calls.map((call) => call.arguments),
+      [[editor]],
+    );
     statusView.button.click();
-    expect(show).toHaveBeenCalledTimes(2);
+    assert.equal(show.mock.callCount(), 2);
     statusView.button.dispatchEvent(
       new MouseEvent("click", { bubbles: true, button: 0, detail: 0 }),
     );
-    expect(show).toHaveBeenCalledTimes(3);
-    expect(show.calls.allArgs()).toEqual([[editor], [editor], [editor]]);
+    assert.equal(show.mock.callCount(), 3);
+    assert.deepEqual(
+      show.mock.calls.map((call) => call.arguments),
+      [[editor], [editor], [editor]],
+    );
     statusView.element.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 2 }));
-    expect(show).toHaveBeenCalledTimes(3);
+    assert.equal(show.mock.callCount(), 3);
 
     editor.getElement().focus();
     const mouseDown = new MouseEvent("mousedown", { bubbles: true, button: 0, cancelable: true });
     statusView.element.dispatchEvent(mouseDown);
-    expect(mouseDown.defaultPrevented).toBe(true);
-    expect(editor.getElement().contains(document.activeElement)).toBe(true);
+    assert.equal(mouseDown.defaultPrevented, true);
+    assert.equal(editor.getElement().contains(document.activeElement), true);
     statusView.destroy();
     statusView.element.click();
     statusView.button.click();
-    expect(show).toHaveBeenCalledTimes(3);
+    assert.equal(show.mock.callCount(), 3);
   });
 
   it("checks Auto and marks its effective source separately with one keyboard selection", async () => {
     listView = new SourceListView(registry);
     await listView.toggle(editor);
     const items = listView.selectList.getDisplayedItems();
-    expect(items.map((source) => source.name)).toEqual([
-      "Auto detect",
-      "Tree-sitter",
-      "SOFiSTiK Language Server",
-    ]);
+    assert.deepEqual(
+      items.map((source) => source.name),
+      ["Auto detect", "Tree-sitter", "SOFiSTiK Language Server"],
+    );
     const element = listView.selectList.getElement();
-    expect(
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.active"), (row) => row.dataset.sourceId),
-    ).toEqual(["symbol:auto"]);
-    expect(
+      ["symbol:auto"],
+    );
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.auto-selected"), (row) => row.dataset.sourceId),
-    ).toEqual([treeSitter.id]);
-    expect(
+      [treeSitter.id],
+    );
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.selected"), (row) => row.dataset.sourceId),
-    ).toEqual(["symbol:auto"]);
-    expect(element.querySelector(".select-list-separator")).toBeNull();
-    expect(Array.from(element.querySelectorAll(".badge"), (badge) => badge.textContent)).toEqual([
-      "TS",
-      "LS",
-    ]);
-    expect(registry.getFileSymbols).not.toHaveBeenCalled();
-    expect(element.querySelector('[data-source-id="symbol:auto"] .secondary-line')).toBeNull();
-    expect(element.querySelector(".select-list-info, .info-message")).toBeNull();
-    expect(listView.selectList.getInfoMessage()).toBeNull();
-    expect(element.textContent).not.toMatch(/\bide\b/);
+      ["symbol:auto"],
+    );
+    assert.equal(element.querySelector(".select-list-separator"), null);
+    assert.deepEqual(
+      Array.from(element.querySelectorAll(".badge"), (badge) => badge.textContent),
+      ["TS", "LS"],
+    );
+    assert.equal(registry.getFileSymbols.mock.callCount(), 0);
+    assert.equal(element.querySelector('[data-source-id="symbol:auto"] .secondary-line'), null);
+    assert.equal(element.querySelector(".select-list-info, .info-message"), null);
+    assert.equal(listView.selectList.getInfoMessage(), null);
+    assert.doesNotMatch(element.textContent, /\bide\b/);
   });
 
   it("keeps a short source list in provider order while marking the effective Auto source", async () => {
@@ -400,21 +448,22 @@ describe("document symbol source selector", () => {
     });
     listView = new SourceListView(registry);
     await listView.toggle(editor);
-    expect(listView.selectList.getDisplayedItems().map((source) => source.id)).toEqual([
-      "symbol:auto",
-      treeSitter.id,
-      languageServer.id,
-    ]);
+    assert.deepEqual(
+      listView.selectList.getDisplayedItems().map((source) => source.id),
+      ["symbol:auto", treeSitter.id, languageServer.id],
+    );
     const element = listView.selectList.getElement();
-    expect(
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.active"), (row) => row.dataset.sourceId),
-    ).toEqual(["symbol:auto"]);
-    expect(
+      ["symbol:auto"],
+    );
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.auto-selected"), (row) => row.dataset.sourceId),
-    ).toEqual([languageServer.id]);
-    expect(element.querySelector("li.selected").dataset.sourceId).toBe("symbol:auto");
-    expect(element.querySelector(".select-list-separator")).toBeNull();
-    expect(registry.getFileSymbols).not.toHaveBeenCalled();
+      [languageServer.id],
+    );
+    assert.equal(element.querySelector("li.selected").dataset.sourceId, "symbol:auto");
+    assert.equal(element.querySelector(".select-list-separator"), null);
+    assert.equal(registry.getFileSymbols.mock.callCount(), 0);
   });
 
   it("hoists the effective Auto source only when the source list scrolls", async () => {
@@ -440,23 +489,24 @@ describe("document symbol source selector", () => {
       await render();
       return listView.selectList.getDisplayedItems()[1]?.id === languageServer.id;
     }, "effective source pinned in an overflowing list");
-    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
-    expect(
+    assert.ok(scroller.scrollHeight > scroller.clientHeight);
+    assert.equal(
       element.querySelector(`[data-source-id="${languageServer.id}"]`).nextElementSibling,
-    ).toBe(element.querySelector(".select-list-separator"));
-    expect(element.querySelector("li.auto-selected").dataset.sourceId).toBe(languageServer.id);
-    expect(element.querySelector("li.selected").dataset.sourceId).toBe("symbol:auto");
+      element.querySelector(".select-list-separator"),
+    );
+    assert.equal(element.querySelector("li.auto-selected").dataset.sourceId, languageServer.id);
+    assert.equal(element.querySelector("li.selected").dataset.sourceId, "symbol:auto");
 
     scroller.style.maxHeight = "1000px";
     await conditionPromise(async () => {
       await render();
       return listView.selectList.getDisplayedItems()[1]?.id === treeSitter.id;
     }, "natural source order after the list stops scrolling");
-    expect(element.querySelector(".select-list-separator")).toBeNull();
-    expect(listView.selectList.getDisplayedItems().map((source) => source.id)).toEqual([
-      "symbol:auto",
-      ...registry.sources.map((source) => source.id),
-    ]);
+    assert.equal(element.querySelector(".select-list-separator"), null);
+    assert.deepEqual(
+      listView.selectList.getDisplayedItems().map((source) => source.id),
+      ["symbol:auto", ...registry.sources.map((source) => source.id)],
+    );
   });
 
   for (const status of ["idle", "loading", "starting", "unavailable", "error"]) {
@@ -470,15 +520,15 @@ describe("document symbol source selector", () => {
       listView = new SourceListView(registry);
       await listView.toggle(editor);
       const element = listView.selectList.getElement();
-      expect(
+      assert.deepEqual(
         Array.from(element.querySelectorAll("li.active"), (row) => row.dataset.sourceId),
-      ).toEqual(["symbol:auto"]);
-      expect(element.querySelector("li.auto-selected")).toBeNull();
-      expect(listView.selectList.getDisplayedItems().map((source) => source.id)).toEqual([
-        "symbol:auto",
-        treeSitter.id,
-        languageServer.id,
-      ]);
+        ["symbol:auto"],
+      );
+      assert.equal(element.querySelector("li.auto-selected"), null);
+      assert.deepEqual(
+        listView.selectList.getDisplayedItems().map((source) => source.id),
+        ["symbol:auto", treeSitter.id, languageServer.id],
+      );
     });
   }
 
@@ -494,21 +544,26 @@ describe("document symbol source selector", () => {
     });
     await render();
     const element = listView.selectList.getElement();
-    expect(
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.active"), (row) => row.dataset.sourceId),
-    ).toEqual(["symbol:auto"]);
-    expect(
+      ["symbol:auto"],
+    );
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.auto-selected"), (row) => row.dataset.sourceId),
-    ).toEqual([languageServer.id]);
-    expect(
+      [languageServer.id],
+    );
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.selected"), (row) => row.dataset.sourceId),
-    ).toEqual([languageServer.id]);
+      [languageServer.id],
+    );
   });
 
-  it("selects the manual source when an opening refresh is superseded", async () => {
+  it("selects the manual source when an opening refresh is superseded", async (t) => {
     registry.setDocumentSource(editor, languageServer.id);
     const pending = [];
-    spyOn(registry, "listDocumentSources").and.callFake(
+    t.mock.method(
+      registry,
+      "listDocumentSources",
       () => new Promise((resolve) => pending.push(resolve)),
     );
     listView = new SourceListView(registry);
@@ -519,7 +574,8 @@ describe("document symbol source selector", () => {
     for (const resolve of pending) resolve(registry.sources);
     await opening;
     await render();
-    expect(listView.selectList.getElement().querySelector("li.selected").dataset.sourceId).toBe(
+    assert.equal(
+      listView.selectList.getElement().querySelector("li.selected").dataset.sourceId,
       languageServer.id,
     );
   });
@@ -528,14 +584,20 @@ describe("document symbol source selector", () => {
     listView = new SourceListView(registry);
     editor.getElement().focus();
     await listView.toggle(editor);
-    expect(listView.selectList.getQueryEditor().getElement().contains(document.activeElement)).toBe(
+    assert.equal(
+      listView.selectList.getQueryEditor().getElement().contains(document.activeElement),
       true,
     );
     await listView.selectList.selectItemById(languageServer.id);
     await listView.selectList.confirmSelection();
-    expect(registry.setDocumentSource).toHaveBeenCalledWith(editor, languageServer.id);
-    expect(listView.selectListHost.isVisible()).toBe(false);
-    expect(editor.getElement().contains(document.activeElement)).toBe(true);
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        registry.setDocumentSource.mock.calls,
+        [editor, languageServer.id],
+      ),
+    );
+    assert.equal(listView.selectListHost.isVisible(), false);
+    assert.equal(editor.getElement().contains(document.activeElement), true);
   });
 
   it("marks the manual choice and lets Auto remove it", async () => {
@@ -543,20 +605,24 @@ describe("document symbol source selector", () => {
     listView = new SourceListView(registry);
     await listView.toggle(editor);
     const element = listView.selectList.getElement();
-    expect(
+    assert.deepEqual(
       Array.from(element.querySelectorAll("li.active"), (row) => row.dataset.sourceId),
-    ).toEqual([languageServer.id]);
-    expect(element.querySelector("li.auto-selected")).toBeNull();
-    expect(element.querySelector("li.selected").dataset.sourceId).toBe(languageServer.id);
-    expect(listView.selectList.getDisplayedItems().map((source) => source.id)).toEqual([
-      "symbol:auto",
-      treeSitter.id,
-      languageServer.id,
-    ]);
-    expect(element.querySelector(".select-list-separator")).toBeNull();
+      [languageServer.id],
+    );
+    assert.equal(element.querySelector("li.auto-selected"), null);
+    assert.equal(element.querySelector("li.selected").dataset.sourceId, languageServer.id);
+    assert.deepEqual(
+      listView.selectList.getDisplayedItems().map((source) => source.id),
+      ["symbol:auto", treeSitter.id, languageServer.id],
+    );
+    assert.equal(element.querySelector(".select-list-separator"), null);
     await listView.selectList.selectItemById("symbol:auto");
     await listView.selectList.confirmSelection();
-    expect(registry.setDocumentSource).toHaveBeenCalledWith(editor, null);
+    assert.ok(
+      registry.setDocumentSource.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [editor, null]),
+      ),
+    );
   });
 
   it("dispatches Enter for this file and Alt-Enter for the grammar", async () => {
@@ -567,14 +633,28 @@ describe("document symbol source selector", () => {
     await listView.selectList.selectItemById(languageServer.id);
     enterIn(listView.selectList);
     await render();
-    expect(registry.setDocumentSource).toHaveBeenCalledWith(editor, languageServer.id);
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        registry.setDocumentSource.mock.calls,
+        [editor, languageServer.id],
+      ),
+    );
     await listView.toggle(editor);
     await listView.selectList.selectItemById(treeSitter.id);
     enterIn(listView.selectList, { alt: true });
     await render();
-    expect(registry.setDocumentSource).toHaveBeenCalledWith(editor, treeSitter.id, {
-      scope: "grammar",
-    });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        registry.setDocumentSource.mock.calls,
+        [
+          editor,
+          treeSitter.id,
+          {
+            scope: "grammar",
+          },
+        ],
+      ),
+    );
   });
 
   it("keeps an inherited Grammar choice in state without an information banner", async () => {
@@ -589,14 +669,16 @@ describe("document symbol source selector", () => {
     listView = new SourceListView(registry);
     await listView.toggle(editor);
     await render();
-    expect(statusView.button.getAttribute("aria-label")).toBe(
+    assert.equal(
+      statusView.button.getAttribute("aria-label"),
       "This file uses SOFiSTiK Language Server symbols",
     );
-    expect(registry.getDocumentSourceState(editor).scope).toBe("grammar");
-    expect(
+    assert.equal(registry.getDocumentSourceState(editor).scope, "grammar");
+    assert.equal(
       listView.selectList.getElement().querySelector(".select-list-info, .info-message"),
-    ).toBeNull();
-    expect(listView.selectList.getInfoMessage()).toBeNull();
+      null,
+    );
+    assert.equal(listView.selectList.getInfoMessage(), null);
   });
 
   it("keeps an unavailable manual source checked and disabled until Auto is chosen", async () => {
@@ -611,37 +693,42 @@ describe("document symbol source selector", () => {
     await listView.toggle(editor);
     const element = listView.selectList.getElement();
     const row = element.querySelector(`[data-source-id="${languageServer.id}"]`);
-    expect(row.classList.contains("active")).toBe(true);
-    expect(row.classList.contains("unavailable")).toBe(true);
-    expect(row.getAttribute("aria-disabled")).toBe("true");
-    expect(row.querySelector(".secondary-line").textContent).toBe(
+    assert.equal(row.classList.contains("active"), true);
+    assert.equal(row.classList.contains("unavailable"), true);
+    assert.equal(row.getAttribute("aria-disabled"), "true");
+    assert.equal(
+      row.querySelector(".secondary-line").textContent,
       "This source is unavailable for this document.",
     );
-    expect(element.querySelector("li.selected").dataset.sourceId).toBe(languageServer.id);
-    expect(element.querySelector(".select-list-info, .info-message")).toBeNull();
-    expect(listView.selectList.getInfoMessage()).toBeNull();
-    expect(registry.getDocumentSourceState(editor).sourceId).toBe(languageServer.id);
-    expect(registry.getDocumentSourceState(editor).mode).toBe("manual");
+    assert.equal(element.querySelector("li.selected").dataset.sourceId, languageServer.id);
+    assert.equal(element.querySelector(".select-list-info, .info-message"), null);
+    assert.equal(listView.selectList.getInfoMessage(), null);
+    assert.equal(registry.getDocumentSourceState(editor).sourceId, languageServer.id);
+    assert.equal(registry.getDocumentSourceState(editor).mode, "manual");
     await listView.selectList.confirmSelection();
-    expect(registry.setDocumentSource).not.toHaveBeenCalled();
-    expect(listView.selectListHost.isVisible()).toBe(true);
+    assert.equal(registry.setDocumentSource.mock.callCount(), 0);
+    assert.equal(listView.selectListHost.isVisible(), true);
     await listView.selectList.selectItemById("symbol:auto");
     await listView.selectList.confirmSelection();
-    expect(registry.setDocumentSource).toHaveBeenCalledWith(editor, null);
+    assert.ok(
+      registry.setDocumentSource.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [editor, null]),
+      ),
+    );
   });
 
   it("always lists Tree-sitter while excluding language servers without symbol capability", async () => {
     registry.sources = [treeSitter, { ...languageServer, score: 0, state: "unavailable" }];
     listView = new SourceListView(registry);
     await listView.toggle(editor);
-    expect(listView.selectList.getDisplayedItems().map((source) => source.id)).toEqual([
-      "symbol:auto",
-      "symbol-tree-sitter",
-    ]);
+    assert.deepEqual(
+      listView.selectList.getDisplayedItems().map((source) => source.id),
+      ["symbol:auto", "symbol-tree-sitter"],
+    );
     const row = listView.selectList
       .getElement()
       .querySelector(`[data-source-id="${treeSitter.id}"]`);
-    expect(row.getAttribute("aria-disabled")).toBe("false");
+    assert.equal(row.getAttribute("aria-disabled"), "false");
   });
 
   it("refreshes source availability while the selector is open", async () => {
@@ -656,13 +743,13 @@ describe("document symbol source selector", () => {
     const row = listView.selectList
       .getElement()
       .querySelector(`[data-source-id="${languageServer.id}"]`);
-    expect(row).toBeNull();
-    expect(registry.getFileSymbols).not.toHaveBeenCalled();
+    assert.equal(row, null);
+    assert.equal(registry.getFileSymbols.mock.callCount(), 0);
   });
 
-  it("drops late source lists after cancellation and a new editor opening", async () => {
+  it("drops late source lists after cancellation and a new editor opening", async (t) => {
     let finish;
-    spyOn(registry, "listDocumentSources").and.callFake((target) =>
+    t.mock.method(registry, "listDocumentSources", (target) =>
       target === editor
         ? new Promise((resolve) => (finish = resolve))
         : Promise.resolve([languageServer]),
@@ -681,21 +768,21 @@ describe("document symbol source selector", () => {
     await listView.toggle(other);
     finish([treeSitter]);
     await first;
-    expect(listView.editor).toBe(other);
-    expect(listView.selectList.getDisplayedItems().map((source) => source.name)).toEqual([
-      "Auto detect",
-      "SOFiSTiK Language Server",
-    ]);
+    assert.equal(listView.editor, other);
+    assert.deepEqual(
+      listView.selectList.getDisplayedItems().map((source) => source.name),
+      ["Auto detect", "SOFiSTiK Language Server"],
+    );
   });
 
-  it("releases an editor destroyed before the initial view update finishes", async () => {
+  it("releases an editor destroyed before the initial view update finishes", async (t) => {
     listView = new SourceListView(registry);
     let release, entered;
     const gate = new Promise((resolve) => (release = resolve));
     const started = new Promise((resolve) => (entered = resolve));
     const update = listView.selectList.update.bind(listView.selectList);
     let initial = true;
-    spyOn(listView.selectList, "update").and.callFake(async (props) => {
+    t.mock.method(listView.selectList, "update", async (props) => {
       const held = initial;
       initial = false;
       await update(props);
@@ -707,25 +794,29 @@ describe("document symbol source selector", () => {
     const opening = listView.toggle(editor);
     await started;
     editor.destroy();
-    expect(listView.editor).toBeNull();
+    assert.equal(listView.editor, null);
     release();
     await opening;
-    expect(listView.selectListHost.isVisible()).toBe(false);
+    assert.equal(listView.selectListHost.isVisible(), false);
 
     const other = await lumine.workspace.open();
     try {
       await listView.toggle(other);
-      expect(listView.editor).toBe(other);
-      expect(listView.selectListHost.isVisible()).toBe(true);
+      assert.equal(listView.editor, other);
+      assert.equal(listView.selectListHost.isVisible(), true);
     } finally {
       other.destroy();
     }
   });
 
-  it("does not reopen a destroyed selector when metadata arrives late", async () => {
+  it("does not reopen a destroyed selector when metadata arrives late", async (t) => {
     let finish;
-    spyOn(registry, "listDocumentSources").and.returnValue(
-      new Promise((resolve) => (finish = resolve)),
+    t.mock.method(
+      registry,
+      "listDocumentSources",
+      ((value) => () => {
+        return value;
+      })(new Promise((resolve) => (finish = resolve))),
     );
     listView = new SourceListView(registry);
     const opening = listView.toggle(editor);
@@ -733,8 +824,8 @@ describe("document symbol source selector", () => {
     await listView.destroy();
     finish([treeSitter]);
     await opening;
-    expect(listView.selectListHost.isVisible()).toBe(false);
-    expect(listView.editor).toBeNull();
+    assert.equal(listView.selectListHost.isVisible(), false);
+    assert.equal(listView.editor, null);
   });
 });
 
@@ -769,11 +860,11 @@ describe("document symbol source selector integration", () => {
     return main.sourceListView.selectList;
   }
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", true);
     lumine.config.set("symbol.showStatusBarItem", true);
     await lumine.packages.activatePackage("status-bar");
@@ -790,8 +881,8 @@ describe("document symbol source selector integration", () => {
     const treeProvider = lumine.packages
       .getActivePackage("symbol-tree-sitter")
       .mainModule.provideDocumentSymbolProvider();
-    expect(typeof treeProvider.getDocumentSymbolSources).toBe("function");
-    expect(treeProvider.canProvideDocumentSymbols).toBeUndefined();
+    assert.equal(typeof treeProvider.getDocumentSymbolSources, "function");
+    assert.equal(treeProvider.canProvideDocumentSymbols, undefined);
     languageProvider = {
       name: "UI Test Language Server",
       packageName: "ui-test-language-server",
@@ -815,7 +906,7 @@ describe("document symbol source selector integration", () => {
         return [];
       },
     };
-    spyOn(languageProvider, "getDocumentSymbols").and.callThrough();
+    t.mock.method(languageProvider, "getDocumentSymbols");
     providerEdge = main.consumeDocumentSymbolProvider(languageProvider);
     invalidations = [];
     invalidationSubscription = service.onDidInvalidateFileSymbols((event) =>
@@ -830,45 +921,50 @@ describe("document symbol source selector integration", () => {
   });
 
   it("switches actual sources from the tile and exposes ready empty answers", async () => {
-    expect(await service.getFileSymbols(editor)).toEqual([]);
+    assert.deepEqual(await service.getFileSymbols(editor), []);
     const tile = document.querySelector(".symbol-source-status .symbol-source-button");
-    expect(tile.textContent).toBe("LS");
-    expect(tile.getAttribute("aria-label")).toBe("This file uses UI Test Language Server symbols");
-    expect(service.getDocumentSourceState(editor).mode).toBe("auto");
+    assert.equal(tile.textContent, "LS");
+    assert.equal(tile.getAttribute("aria-label"), "This file uses UI Test Language Server symbols");
+    assert.equal(service.getDocumentSourceState(editor).mode, "auto");
     let list = await openListFromTile();
     await list.selectItemById("symbol-tree-sitter");
     enterIn(list);
     await readySource("symbol-tree-sitter");
-    expect(tile.textContent).toBe("TS");
-    expect(service.getDocumentSourceState(editor).scope).toBe("file");
-    expect((await service.getFileSymbols(editor)).map((symbol) => symbol.name)).toContain(
-      "SourceSelectorIntegration",
+    assert.equal(tile.textContent, "TS");
+    assert.equal(service.getDocumentSourceState(editor).scope, "file");
+    assert.ok(
+      (await service.getFileSymbols(editor))
+        .map((symbol) => symbol.name)
+        .includes("SourceSelectorIntegration"),
     );
-    expect(invalidations.some((event) => event.editor === editor)).toBe(true);
+    assert.equal(
+      invalidations.some((event) => event.editor === editor),
+      true,
+    );
 
     list = await openListFromTile();
     await list.selectItemById(sourceId);
     enterIn(list);
     await readySource(sourceId);
-    expect(tile.textContent).toBe("LS");
-    expect(await service.getFileSymbols(editor)).toEqual([]);
-    expect(tile.getAttribute("aria-label")).toBe("This file uses UI Test Language Server symbols");
-    expect(service.getDocumentSourceState(editor).mode).toBe("manual");
-    expect(service.getDocumentSourceState(editor).scope).toBe("file");
+    assert.equal(tile.textContent, "LS");
+    assert.deepEqual(await service.getFileSymbols(editor), []);
+    assert.equal(tile.getAttribute("aria-label"), "This file uses UI Test Language Server symbols");
+    assert.equal(service.getDocumentSourceState(editor).mode, "manual");
+    assert.equal(service.getDocumentSourceState(editor).scope, "file");
 
     list = await openListFromTile();
     await list.selectItemById("symbol:auto");
     enterIn(list);
     await readySource(sourceId);
-    expect(service.getDocumentSourceState(editor).mode).toBe("auto");
-    expect(tile.textContent).toBe("LS");
-    expect(tile.getAttribute("aria-label")).toBe("This file uses UI Test Language Server symbols");
-    expect(service.getDocumentSourceState(editor).scope).toBe("file");
+    assert.equal(service.getDocumentSourceState(editor).mode, "auto");
+    assert.equal(tile.textContent, "LS");
+    assert.equal(tile.getAttribute("aria-label"), "This file uses UI Test Language Server symbols");
+    assert.equal(service.getDocumentSourceState(editor).scope, "file");
   });
 
   it("keeps the workspace command available when the tile setting is disabled", async () => {
     lumine.config.set("symbol.showStatusBarItem", false);
-    expect(document.querySelector(".symbol-source-status")).toBeNull();
+    assert.equal(document.querySelector(".symbol-source-status"), null);
     lumine.commands.dispatch(
       lumine.views.getView(lumine.workspace),
       "symbol:select-document-source",
@@ -880,7 +976,7 @@ describe("document symbol source selector integration", () => {
         main.sourceListView.selectList.getDisplayedItems().some((source) => source.id === sourceId)
       );
     }, "document source command without a visible status tile");
-    expect(main.sourceListView.editor).toBe(editor);
+    assert.equal(main.sourceListView.editor, editor);
     await main.sourceListView.selectList.selectItemById("symbol-tree-sitter");
     enterIn(main.sourceListView.selectList, { alt: true });
     await conditionPromise(
@@ -888,8 +984,8 @@ describe("document symbol source selector integration", () => {
       "grammar choice from the alternate picker action",
     );
     await service.getFileSymbols(editor);
-    expect(service.getDocumentSourceState(editor).scope).toBe("grammar");
-    expect(service.getDocumentSourceState(editor).sourceId).toBe("symbol-tree-sitter");
+    assert.equal(service.getDocumentSourceState(editor).scope, "grammar");
+    assert.equal(service.getDocumentSourceState(editor).sourceId, "symbol-tree-sitter");
   });
 
   it("retains a project file choice across package generations", async () => {
@@ -905,7 +1001,7 @@ describe("document symbol source selector integration", () => {
         .get("documentSources", [])
         .some((entry) => entry[1] === "symbol-tree-sitter"),
     );
-    expect(lumine.config.get("symbol.documentSource", { scope: ["source.js"] })).toBe("auto");
+    assert.equal(lumine.config.get("symbol.documentSource", { scope: ["source.js"] }), "auto");
 
     invalidationSubscription.dispose();
     providerEdge.dispose();
@@ -913,22 +1009,29 @@ describe("document symbol source selector integration", () => {
     await lumine.packages.activatePackage("symbol");
     main = lumine.packages.getActivePackage("symbol").mainModule;
     service = main.provideSymbolRegistry();
-    expect(main).not.toBe(previousMain);
-    expect(service).not.toBe(previousService);
+    assert.notEqual(main, previousMain);
+    assert.notEqual(service, previousService);
     await readySource("symbol-tree-sitter");
-    expect(service.getDocumentSourceState(editor).scope).toBe("file");
-    expect(service.getDocumentSourceState(editor).sourceId).toBe("symbol-tree-sitter");
+    assert.equal(service.getDocumentSourceState(editor).scope, "file");
+    assert.equal(service.getDocumentSourceState(editor).sourceId, "symbol-tree-sitter");
     const tile = document.querySelector(".symbol-source-status");
-    expect(tile).not.toBe(previousTile);
-    expect(previousTile.isConnected).toBe(false);
-    expect(tile.textContent).toBe("TS");
-    expect(tile.querySelector("button").getAttribute("aria-label")).toBe(
+    assert.notEqual(tile, previousTile);
+    assert.equal(previousTile.isConnected, false);
+    assert.equal(tile.textContent, "TS");
+    assert.equal(
+      tile.querySelector("button").getAttribute("aria-label"),
       "This file uses Tree-sitter symbols",
     );
     const flat = await service.getFileSymbols(editor);
     const tree = await service.getFileSymbolTree(editor);
-    expect(flat.some((symbol) => symbol.name === "SourceSelectorIntegration")).toBe(true);
-    expect(tree.some((symbol) => symbol.name === "SourceSelectorIntegration")).toBe(true);
+    assert.equal(
+      flat.some((symbol) => symbol.name === "SourceSelectorIntegration"),
+      true,
+    );
+    assert.equal(
+      tree.some((symbol) => symbol.name === "SourceSelectorIntegration"),
+      true,
+    );
   });
 
   it("shares extraction with a consumer that requests symbols from a source-state event", async () => {
@@ -938,13 +1041,16 @@ describe("document symbol source selector integration", () => {
         reentrant.push(service.getFileSymbols(editor));
     });
     try {
-      languageProvider.getDocumentSymbols.calls.reset();
+      languageProvider.getDocumentSymbols.mock.resetCalls();
       editor.setText("function UpdatedSourceSelector() {}\n");
       const result = await service.getFileSymbols(editor);
       const observed = await Promise.all(reentrant);
-      expect(languageProvider.getDocumentSymbols).toHaveBeenCalledTimes(1);
-      expect(observed.length).toBeGreaterThan(0);
-      expect(observed.every((symbols) => symbols === result)).toBe(true);
+      assert.equal(languageProvider.getDocumentSymbols.mock.callCount(), 1);
+      assert.ok(observed.length > 0);
+      assert.equal(
+        observed.every((symbols) => symbols === result),
+        true,
+      );
     } finally {
       subscription.dispose();
     }
@@ -963,25 +1069,25 @@ describe("document symbol source selector integration", () => {
     const saved = main.workspaceState.get("documentSources");
     await main.workspaceState.update("documentSources", undefined);
     await readySource(sourceId);
-    expect(lumine.packages.getActivePackage("symbol").mainModule).toBe(main);
-    expect(main.provideSymbolRegistry()).toBe(service);
-    expect(service.getDocumentSourceState(editor).mode).toBe("auto");
-    expect(service.getDocumentSourceState(editor).scope).toBe("grammar");
-    expect(document.querySelector(".symbol-source-status").textContent).toBe("LS");
+    assert.equal(lumine.packages.getActivePackage("symbol").mainModule, main);
+    assert.equal(main.provideSymbolRegistry(), service);
+    assert.equal(service.getDocumentSourceState(editor).mode, "auto");
+    assert.equal(service.getDocumentSourceState(editor).scope, "grammar");
+    assert.equal(document.querySelector(".symbol-source-status").textContent, "LS");
 
     await main.workspaceState.update("documentSources", saved);
     await readySource("symbol-tree-sitter");
-    expect(lumine.packages.getActivePackage("symbol").mainModule).toBe(main);
-    expect(main.provideSymbolRegistry()).toBe(service);
-    expect(service.getDocumentSourceState(editor).mode).toBe("manual");
-    expect(service.getDocumentSourceState(editor).scope).toBe("file");
-    expect(service.getDocumentSourceState(editor).sourceId).toBe("symbol-tree-sitter");
-    expect(document.querySelector(".symbol-source-status").textContent).toBe("TS");
-    expect(lumine.workspace.getActiveTextEditor()).toBe(editor);
+    assert.equal(lumine.packages.getActivePackage("symbol").mainModule, main);
+    assert.equal(main.provideSymbolRegistry(), service);
+    assert.equal(service.getDocumentSourceState(editor).mode, "manual");
+    assert.equal(service.getDocumentSourceState(editor).scope, "file");
+    assert.equal(service.getDocumentSourceState(editor).sourceId, "symbol-tree-sitter");
+    assert.equal(document.querySelector(".symbol-source-status").textContent, "TS");
+    assert.equal(lumine.workspace.getActiveTextEditor(), editor);
   });
 
   for (const failure of ["reject", "timeout"]) {
-    it(`keeps slow local Tree-sitter symbols pending after a remote source ${failure}`, async () => {
+    it(`keeps slow local Tree-sitter symbols pending after a remote source ${failure}`, async (t) => {
       const remoteBudget = 25;
       lumine.config.set("symbol.providerTimeout", remoteBudget);
       await service.getFileSymbols(editor);
@@ -996,24 +1102,24 @@ describe("document symbol source selector integration", () => {
       // A ready empty remote answer does not wait for the local parser. Settle
       // it before holding extraction so its readiness invalidation cannot
       // cancel the query whose timeout behavior this test is checking.
-      expect(await editor.whenGrammarSettled()).toBe(true);
-      expect(editor.hasGrammarQuery("tagsQuery")).toBe(true);
+      assert.equal(await editor.whenGrammarSettled(), true);
+      assert.equal(editor.hasGrammarQuery("tagsQuery"), true);
       await service.getFileSymbols(editor);
 
       const sources = await service.listDocumentSources(editor);
-      expect(sources.find((source) => source.id === "symbol-tree-sitter").execution).toBe("local");
+      assert.equal(sources.find((source) => source.id === "symbol-tree-sitter").execution, "local");
       const analyzeSyntax = editor.analyzeSyntax.bind(editor);
       let release, started;
       const captureStarted = new Promise((resolve) => (started = resolve));
       const captureHold = new Promise((resolve) => (release = resolve));
-      spyOn(editor, "analyzeSyntax").and.callFake(async (...args) => {
+      t.mock.method(editor, "analyzeSyntax", async (...args) => {
         started(args[3]);
         await captureHold;
         return analyzeSyntax(...args);
       });
-      spyOn(console, "error");
-      languageProvider.getDocumentSymbols.calls.reset();
-      languageProvider.getDocumentSymbols.and.callFake(() =>
+      t.mock.method(console, "error", () => {});
+      languageProvider.getDocumentSymbols.mock.resetCalls();
+      languageProvider.getDocumentSymbols.mock.mockImplementation(() =>
         failure === "reject"
           ? Promise.reject(new Error("Remote language server failed"))
           : new Promise(() => {}),
@@ -1029,21 +1135,23 @@ describe("document symbol source selector integration", () => {
         const options = await captureStarted;
         const originalText = editor.getText();
         editor.setSoftWrapped(!editor.isSoftWrapped());
-        expect(editor.getText()).toBe(originalText);
+        assert.equal(editor.getText(), originalText);
         await new Promise((resolve) => setTimeout(resolve, remoteBudget * 3));
         await render();
         const state = service.getDocumentSourceState(editor);
-        expect(state.status).toBe("loading");
-        expect(state.source.id).toBe("symbol-tree-sitter");
-        expect(options.signal.aborted).toBe(false);
+        assert.equal(state.status, "loading");
+        assert.equal(state.source.id, "symbol-tree-sitter");
+        assert.equal(options.signal.aborted, false);
         const tile = document.querySelector(".symbol-source-status");
-        expect(tile.style.display).toBe("");
-        expect(tile.textContent).toBe("TS");
-        expect(tile.querySelector("button").getAttribute("aria-label")).toBe(
+        assert.equal(tile.style.display, "");
+        assert.equal(tile.textContent, "TS");
+        assert.equal(
+          tile.querySelector("button").getAttribute("aria-label"),
           "This file uses Tree-sitter symbols",
         );
         if (failure === "timeout") {
-          expect(languageProvider.getDocumentSymbols.calls.first().args[1].signal.aborted).toBe(
+          assert.equal(
+            languageProvider.getDocumentSymbols.mock.calls.at(0).arguments[1].signal.aborted,
             true,
           );
         }
@@ -1052,13 +1160,19 @@ describe("document symbol source selector integration", () => {
       }
       const [flat, tree] = await Promise.all([flatRequest, treeRequest]);
       await readySource("symbol-tree-sitter");
-      expect(flat?.map((symbol) => symbol.name)).toContain("SlowFallbackSymbols");
-      expect(tree?.some((symbol) => symbol.name === "SlowFallbackSymbols")).toBe(true);
-      expect(flat?.every((symbol) => symbol.providerId === "symbol-tree-sitter")).toBe(true);
-      expect(service.peekFileSymbols(editor)).toBe(flat);
-      expect(document.querySelector(".symbol-source-status").textContent).toBe("TS");
-      expect(editor.analyzeSyntax).toHaveBeenCalledTimes(1);
-      expect(editor.analyzeSyntax.calls.first().args[1]).toBe("symbols");
+      assert.ok(flat?.map((symbol) => symbol.name).includes("SlowFallbackSymbols"));
+      assert.equal(
+        tree?.some((symbol) => symbol.name === "SlowFallbackSymbols"),
+        true,
+      );
+      assert.equal(
+        flat?.every((symbol) => symbol.providerId === "symbol-tree-sitter"),
+        true,
+      );
+      assert.equal(service.peekFileSymbols(editor), flat);
+      assert.equal(document.querySelector(".symbol-source-status").textContent, "TS");
+      assert.equal(editor.analyzeSyntax.mock.callCount(), 1);
+      assert.equal(editor.analyzeSyntax.mock.calls.at(0).arguments[1], "symbols");
     });
   }
 });

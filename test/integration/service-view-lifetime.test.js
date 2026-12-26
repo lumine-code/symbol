@@ -1,4 +1,13 @@
-const windowService = require("./helpers/window-service");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+
+function isCloseTo(actual, expected, precision = 2) {
+  if (actual === null || expected === null) throw new TypeError("Expected numbers");
+  if (Math.abs(expected) === Infinity) return actual === expected;
+  const scale = 10 ** (precision + 1);
+  return Math.round(Math.abs(expected - actual) * scale) <= (10 ** -precision / 2) * scale;
+}
+const windowService = require("../helpers/window-service");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -50,8 +59,7 @@ describe("Symbol service and picker lifetimes", () => {
     await new Promise((resolve) => lumine.views.updateDocument(resolve));
   }
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     leases = [];
     directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "symbol-owner-")));
     file = path.join(directory, "owned.txt");
@@ -93,7 +101,7 @@ describe("Symbol service and picker lifetimes", () => {
           : role === "definition"
             ? await main.service.findDefinitions(a)
             : await main.service.searchWorkspace();
-      expect(result?.length).toBe(1);
+      assert.equal(result?.length, 1);
     });
   }
 
@@ -119,8 +127,11 @@ describe("Symbol service and picker lifetimes", () => {
     finish(symbols("A"));
     await Promise.resolve();
     await new Promise((resolve) => lumine.views.updateDocument(resolve));
-    expect(view.isVisible()).toBe(true);
-    expect(view.selectList.getItems().map((symbol) => symbol.name)).toEqual(["B"]);
+    assert.equal(view.isVisible(), true);
+    assert.deepEqual(
+      view.selectList.getItems().map((symbol) => symbol.name),
+      ["B"],
+    );
   });
 
   it("restores quick-jump state only in the picker source editor on cancellation", async () => {
@@ -134,11 +145,11 @@ describe("Symbol service and picker lifetimes", () => {
     const view = main.createFileView();
     await view.toggle();
     await choices(view, "A");
-    expect(a.getCursorBufferPosition().toArray()).toEqual([2, 0]);
+    assert.deepEqual(a.getCursorBufferPosition().toArray(), [2, 0]);
     select(b);
     await view.cancel();
-    expect(b.getCursorBufferPosition().toArray()).toEqual([0, 2]);
-    expect(a.getCursorBufferPosition().toArray()).toEqual([0, 1]);
+    assert.deepEqual(b.getCursorBufferPosition().toArray(), [0, 2]);
+    assert.deepEqual(a.getCursorBufferPosition().toArray(), [0, 1]);
   });
 
   it("restores both scroll offsets, the selection and folds when cancelling quick jump", async () => {
@@ -177,17 +188,17 @@ describe("Symbol service and picker lifetimes", () => {
     await view.toggle("", a);
     await choices(view, "Distant symbol");
     component.updateSync();
-    expect(a.getCursorBufferPosition()).toEqual([180, 0]);
-    expect(element.getScrollTop()).toBeGreaterThan(originalTop);
-    expect(element.getScrollLeft()).toBeLessThan(originalLeft);
+    assert.deepEqual(a.getCursorBufferPosition().serialize(), [180, 0]);
+    assert.ok(element.getScrollTop() > originalTop);
+    assert.ok(element.getScrollLeft() < originalLeft);
 
     await view.cancel();
     component.updateSync();
-    expect(a.getSelectedBufferRange()).toEqual(originalRange);
-    expect(a.getLastSelection().isReversed()).toBe(true);
-    expect(a.isFoldedAtBufferRow(9)).toBe(true);
-    expect(element.getScrollTop()).toBeCloseTo(originalTop, 5);
-    expect(element.getScrollLeft()).toBeCloseTo(originalLeft, 5);
+    assert.deepEqual(a.getSelectedBufferRange(), originalRange);
+    assert.equal(a.getLastSelection().isReversed(), true);
+    assert.equal(a.isFoldedAtBufferRow(9), true);
+    assert.ok(isCloseTo(element.getScrollTop(), originalTop, 5));
+    assert.ok(isCloseTo(element.getScrollLeft(), originalLeft, 5));
   });
 
   it("opens a confirmed file symbol in its captured source after another editor activates", async () => {
@@ -202,8 +213,8 @@ describe("Symbol service and picker lifetimes", () => {
     await choices(view, "A");
     select(b);
     await view.selectList.confirmSelection();
-    expect(a.getCursorBufferPosition().toArray()).toEqual([2, 0]);
-    expect(b.getCursorBufferPosition().toArray()).toEqual([0, 2]);
+    assert.deepEqual(a.getCursorBufferPosition().toArray(), [2, 0]);
+    assert.deepEqual(b.getCursorBufferPosition().toArray(), [0, 2]);
   });
 
   it("restores the last committed navigation after repeated choices and a later preview", async () => {
@@ -223,18 +234,18 @@ describe("Symbol service and picker lifetimes", () => {
     for (const index of [0, 1]) {
       await view.selectList.selectIndex(index);
       await view.selectList.confirmSelection();
-      expect(view.isVisible()).toBe(true);
-      expect(a.getCursorBufferPosition().toArray()).toEqual([index + 1, 0]);
+      assert.equal(view.isVisible(), true);
+      assert.deepEqual(a.getCursorBufferPosition().toArray(), [index + 1, 0]);
     }
     await view.selectList.selectIndex(0);
-    expect(a.getCursorBufferPosition().toArray()).toEqual([1, 0]);
+    assert.deepEqual(a.getCursorBufferPosition().toArray(), [1, 0]);
     await view.cancel();
-    expect(a.getCursorBufferPosition().toArray()).toEqual([2, 0]);
-    expect(b.getCursorBufferPosition().toArray()).toEqual([0, 2]);
+    assert.deepEqual(a.getCursorBufferPosition().toArray(), [2, 0]);
+    assert.deepEqual(b.getCursorBufferPosition().toArray(), [0, 2]);
   });
 
   for (const back of ["breadcrumb", "shift-escape"]) {
-    it(`restores committed quick-jump navigation after a later preview and ${back} back`, async () => {
+    it(`restores committed quick-jump navigation after a later preview and ${back} back`, async (t) => {
       lumine.config.set("symbol.quickJumpToFileSymbol", true);
       const payload = provider(() => [
         { name: "Committed", position: [1, 0] },
@@ -248,31 +259,32 @@ describe("Symbol service and picker lifetimes", () => {
         await parent.show();
         const view = main.createFileView();
         const attach = view.attach.bind(view);
-        spyOn(view, "attach").and.callFake((options) => attach({ ...options, crumb: "Symbols" }));
+        t.mock.method(view, "attach", (options) => attach({ ...options, crumb: "Symbols" }));
         await view.toggle("", a);
         await choices(view, "Committed");
         await view.selectList.runAction("select-list:toggle-keep-open");
         await view.selectList.selectIndex(0);
         await view.selectList.confirmSelection();
         await view.selectList.selectIndex(1);
-        expect(a.getCursorBufferPosition().toArray()).toEqual([2, 0]);
+        assert.deepEqual(a.getCursorBufferPosition().toArray(), [2, 0]);
 
         if (back === "breadcrumb") {
-          expect(lumine.workspace.popModal()).toBe(true);
+          assert.equal(lumine.workspace.popModal(), true);
         } else {
           const target = view.selectList.getQueryEditor().getElement();
-          expect(
+          assert.equal(
             lumine.keymaps.findKeyBindings({ keystrokes: "shift-escape", target })[0].command,
-          ).toBe("modal:go-back");
+            "modal:go-back",
+          );
           await lumine.commands.dispatch(target, "modal:go-back");
         }
 
-        expect(parent.isVisible()).toBe(true);
-        expect(view.isVisible()).toBe(false);
-        expect(a.getCursorBufferPosition().toArray()).toEqual([1, 0]);
-        expect(view.initialState).toBeNull();
+        assert.equal(parent.isVisible(), true);
+        assert.equal(view.isVisible(), false);
+        assert.deepEqual(a.getCursorBufferPosition().toArray(), [1, 0]);
+        assert.equal(view.initialState, null);
         view.selectListHost.cancel();
-        expect(a.getCursorBufferPosition().toArray()).toEqual([1, 0]);
+        assert.deepEqual(a.getCursorBufferPosition().toArray(), [1, 0]);
       } finally {
         await parent.destroy();
       }
@@ -295,15 +307,18 @@ describe("Symbol service and picker lifetimes", () => {
     await view.selectList.selectIndex(1);
 
     view.selectListHost.cancel();
-    expect(a.getCursorBufferPosition().toArray()).toEqual([0, 1]);
-    expect(view.initialState).toBeNull();
-    expect(view.selectList.getItems()).toEqual([]);
+    assert.deepEqual(a.getCursorBufferPosition().toArray(), [0, 1]);
+    assert.equal(view.initialState, null);
+    assert.deepEqual(view.selectList.getItems(), []);
     const reopening = view.toggle("", a);
     await reopening;
     await choices(view, "First");
 
-    expect(view.isVisible()).toBe(true);
-    expect(view.selectList.getItems().map(({ name }) => name)).toEqual(["First", "Second"]);
+    assert.equal(view.isVisible(), true);
+    assert.deepEqual(
+      view.selectList.getItems().map(({ name }) => name),
+      ["First", "Second"],
+    );
   });
 
   it("keeps a single real source selector per shared status-bar payload", async () => {
@@ -315,95 +330,96 @@ describe("Symbol service and picker lifetimes", () => {
     const first = lumine.packages.serviceHub.provide("status-bar", "2.0.0", windowService(bar));
     const second = lumine.packages.serviceHub.provide("status-bar", "2.0.0", windowService(bar));
     leases.push(first, second);
-    expect(bar.element.querySelectorAll(".symbol-source-status").length).toBe(baseline);
+    assert.equal(bar.element.querySelectorAll(".symbol-source-status").length, baseline);
     first.dispose();
-    expect(bar.element.querySelectorAll(".symbol-source-status").length).toBe(baseline);
+    assert.equal(bar.element.querySelectorAll(".symbol-source-status").length, baseline);
   });
 
-  it("keeps an empty window's source selector cold until its first editor appears", async () => {
+  it("keeps an empty window's source selector cold until its first editor appears", async (t) => {
     a.destroy();
     b.destroy();
     lumine.config.set("symbol.showStatusBarItem", true);
     const bar = (await lumine.packages.activatePackage("status-bar")).mainModule.statusBar;
     const api = {
-      addLeftTile: jasmine
-        .createSpy("addLeftTile")
-        .and.callFake((options) => bar.addLeftTile(options)),
-      addRightTile: jasmine
-        .createSpy("addRightTile")
-        .and.callFake((options) => bar.addRightTile(options)),
+      addLeftTile: t.mock.fn((options) => bar.addLeftTile(options)),
+      addRightTile: t.mock.fn((options) => bar.addRightTile(options)),
     };
     leases.push(main.consumeStatusBar(windowService(api)));
-    expect([...main.sourceStatusViews].find((view) => view.statusBar === api)).toBeUndefined();
-    expect(api.addLeftTile).not.toHaveBeenCalled();
-    expect(api.addRightTile).not.toHaveBeenCalled();
+    assert.equal(
+      [...main.sourceStatusViews].find((view) => view.statusBar === api),
+      undefined,
+    );
+    assert.equal(api.addLeftTile.mock.callCount(), 0);
+    assert.equal(api.addRightTile.mock.callCount(), 0);
     a = await lumine.workspace.open();
     const view = [...main.sourceStatusViews].find((view) => view.statusBar === api);
-    expect(view).toBeDefined();
-    expect(view.editor).toBe(a);
-    expect(api.addLeftTile.calls.count() + api.addRightTile.calls.count()).toBe(1);
+    assert.notEqual(view, undefined);
+    assert.equal(view.editor, a);
+    assert.equal(api.addLeftTile.mock.callCount() + api.addRightTile.mock.callCount(), 1);
   });
 
-  it("does not wake a cold source selector after its last service edge withdraws", async () => {
+  it("does not wake a cold source selector after its last service edge withdraws", async (t) => {
     a.destroy();
     b.destroy();
     lumine.config.set("symbol.showStatusBarItem", true);
     const api = {
-      addLeftTile: jasmine.createSpy("addLeftTile"),
-      addRightTile: jasmine.createSpy("addRightTile"),
+      addLeftTile: t.mock.fn(),
+      addRightTile: t.mock.fn(),
     };
     const lease = main.consumeStatusBar(windowService(api));
     lease.dispose();
     a = await lumine.workspace.open();
-    expect([...main.sourceStatusViews].find((view) => view.statusBar === api)).toBeUndefined();
-    expect(api.addLeftTile).not.toHaveBeenCalled();
-    expect(api.addRightTile).not.toHaveBeenCalled();
+    assert.equal(
+      [...main.sourceStatusViews].find((view) => view.statusBar === api),
+      undefined,
+    );
+    assert.equal(api.addLeftTile.mock.callCount(), 0);
+    assert.equal(api.addRightTile.mock.callCount(), 0);
   });
 
-  it("allocates one source tile and retains it while its placement stays current", async () => {
+  it("allocates one source tile and retains it while its placement stays current", async (t) => {
     lumine.config.set("symbol.showStatusBarItem", true);
     lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
     const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
     const bar = statusMain.statusBar;
     const api = {
-      addLeftTile: jasmine
-        .createSpy("addLeftTile")
-        .and.callFake((options) => bar.addLeftTile(options)),
-      addRightTile: jasmine
-        .createSpy("addRightTile")
-        .and.callFake((options) => bar.addRightTile(options)),
+      addLeftTile: t.mock.fn((options) => bar.addLeftTile(options)),
+      addRightTile: t.mock.fn((options) => bar.addRightTile(options)),
     };
     const lease = main.consumeStatusBar(windowService(api));
     leases.push(lease);
     const view = [...main.sourceStatusViews].find((view) => view.statusBar === api);
     const initial = view.tile;
-    const destroy = spyOn(initial, "destroy").and.callThrough();
+    const destroy = t.mock.method(initial, "destroy");
     view.attach();
     view.attach();
-    expect(api.addLeftTile).toHaveBeenCalledTimes(1);
-    expect(api.addRightTile).not.toHaveBeenCalled();
-    expect(view.tile).toBe(initial);
-    expect(destroy).not.toHaveBeenCalled();
+    assert.equal(api.addLeftTile.mock.callCount(), 1);
+    assert.equal(api.addRightTile.mock.callCount(), 0);
+    assert.equal(view.tile, initial);
+    assert.equal(destroy.mock.callCount(), 0);
 
     lumine.config.set("symbol.showStatusBarItem", false);
     view.attach();
     lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", true);
-    expect(destroy).toHaveBeenCalledTimes(1);
-    expect(api.addLeftTile).toHaveBeenCalledTimes(1);
-    expect(api.addRightTile).not.toHaveBeenCalled();
+    assert.equal(destroy.mock.callCount(), 1);
+    assert.equal(api.addLeftTile.mock.callCount(), 1);
+    assert.equal(api.addRightTile.mock.callCount(), 0);
     lumine.config.set("symbol.showStatusBarItem", true);
-    expect(api.addRightTile).toHaveBeenCalledTimes(1);
-    expect(bar.getRightTiles().some((tile) => tile.getItem() === view.element)).toBe(true);
+    assert.equal(api.addRightTile.mock.callCount(), 1);
+    assert.equal(
+      bar.getRightTiles().some((tile) => tile.getItem() === view.element),
+      true,
+    );
   });
 
-  it("keeps a tile allocated during a reentrant hide and show at the same placement", async () => {
+  it("keeps a tile allocated during a reentrant hide and show at the same placement", async (t) => {
     lumine.config.set("symbol.showStatusBarItem", false);
     lumine.config.set("grammar-selector.showOnRightSideOfStatusBar", false);
     const statusMain = (await lumine.packages.activatePackage("status-bar")).mainModule;
     const bar = statusMain.statusBar;
     let armed = false;
     const api = {
-      addLeftTile: jasmine.createSpy("addLeftTile").and.callFake((options) => {
+      addLeftTile: t.mock.fn((options) => {
         const tile = bar.addLeftTile(options);
         if (armed) {
           armed = false;
@@ -416,14 +432,18 @@ describe("Symbol service and picker lifetimes", () => {
     };
     const lease = main.consumeStatusBar(windowService(api));
     leases.push(lease);
-    expect([...main.sourceStatusViews].find((view) => view.statusBar === api)).toBeUndefined();
+    assert.equal(
+      [...main.sourceStatusViews].find((view) => view.statusBar === api),
+      undefined,
+    );
     armed = true;
     lumine.config.set("symbol.showStatusBarItem", true);
     const view = [...main.sourceStatusViews].find((view) => view.statusBar === api);
-    expect(api.addLeftTile).toHaveBeenCalledTimes(1);
-    expect(bar.getLeftTiles().filter((tile) => tile.getItem() === view.element)).toEqual([
-      view.tile,
-    ]);
+    assert.equal(api.addLeftTile.mock.callCount(), 1);
+    assert.deepEqual(
+      bar.getLeftTiles().filter((tile) => tile.getItem() === view.element),
+      [view.tile],
+    );
   });
 
   it("keeps an initializing status selector alive during reentrant duplicate withdrawal", async () => {
@@ -444,10 +464,10 @@ describe("Symbol service and picker lifetimes", () => {
       addRightTile: (options) => bar.addRightTile(options),
     };
     const lease = main.consumeStatusBar(windowService(api));
-    expect(reentered).toBe(true);
-    expect(bar.element.querySelectorAll(".symbol-source-status").length).toBe(baseline + 1);
+    assert.equal(reentered, true);
+    assert.equal(bar.element.querySelectorAll(".symbol-source-status").length, baseline + 1);
     lease.dispose();
-    expect(bar.element.querySelectorAll(".symbol-source-status").length).toBe(baseline);
+    assert.equal(bar.element.querySelectorAll(".symbol-source-status").length, baseline);
   });
 
   it("releases a real tile returned after its exact status provider edge retires", async () => {
@@ -474,12 +494,13 @@ describe("Symbol service and picker lifetimes", () => {
     lumine.config.set("symbol.showStatusBarItem", false);
     armed = true;
     lumine.config.set("symbol.showStatusBarItem", true);
-    expect(view.destroyed).toBe(true);
-    expect(
+    assert.equal(view.destroyed, true);
+    assert.equal(
       [...bar.getLeftTiles(), ...bar.getRightTiles()].some(
         (tile) => tile.getItem() === view.element,
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("keeps real status tile placement current after allocation changes its side", async () => {
@@ -505,14 +526,21 @@ describe("Symbol service and picker lifetimes", () => {
     lumine.config.set("symbol.showStatusBarItem", false);
     armed = true;
     lumine.config.set("symbol.showStatusBarItem", true);
-    expect(bar.getLeftTiles().some((tile) => tile.getItem() === view.element)).toBe(false);
-    expect(bar.getRightTiles().some((tile) => tile.getItem() === view.element)).toBe(true);
+    assert.equal(
+      bar.getLeftTiles().some((tile) => tile.getItem() === view.element),
+      false,
+    );
+    assert.equal(
+      bar.getRightTiles().some((tile) => tile.getItem() === view.element),
+      true,
+    );
     lease.dispose();
-    expect(
+    assert.equal(
       [...bar.getLeftTiles(), ...bar.getRightTiles()].some(
         (tile) => tile.getItem() === view.element,
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
   it("does not move the real target editor after a retired revealCell handoff", async () => {
@@ -539,7 +567,7 @@ describe("Symbol service and picker lifetimes", () => {
     targetEditor.setCursorBufferPosition([0, 1]);
     finish();
     await going;
-    expect(targetEditor.getCursorBufferPosition().toArray()).toEqual([0, 1]);
-    expect(view.stack.length).toBe(0);
+    assert.deepEqual(targetEditor.getCursorBufferPosition().toArray(), [0, 1]);
+    assert.ok(view.stack.length === 0);
   });
 });

@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 describe("symbol source status action menu", () => {
   // Analysis fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -6,7 +9,7 @@ describe("symbol source status action menu", () => {
 
   let main, view, lease, editor;
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     lumine.config.set("symbol.showStatusBarItem", true);
     editor = await lumine.workspace.open();
     main = (await lumine.packages.activatePackage("symbol")).mainModule;
@@ -31,26 +34,31 @@ describe("symbol source status action menu", () => {
     lease.dispose();
     await lumine.packages.deactivatePackage("symbol");
   });
-  it("offers the primary picker and providers report, preserving the described editor", async () => {
+  it("offers the primary picker and providers report, preserving the described editor", async (t) => {
     const items = lumine.contextMenu
       .templateForElement(view.element)
       .filter((item) => item.command);
-    expect(items.map((item) => item.command)).toEqual([
-      "symbol:select-document-source",
-      "symbol:show-active-providers",
-    ]);
-    expect(items[0].commandDetail.editor).toBe(editor);
+    assert.deepEqual(
+      items.map((item) => item.command),
+      ["symbol:select-document-source", "symbol:show-active-providers"],
+    );
+    assert.equal(items[0].commandDetail.editor, editor);
     await lumine.workspace.open();
-    const show = spyOn(main, "showDocumentSourceSelector");
+    const show = t.mock.method(main, "showDocumentSourceSelector", () => {});
     await lumine.commands.dispatch(view.element, items[0].command, items[0].commandDetail);
-    expect(show).toHaveBeenCalledWith(editor, lumine.workspace.getMainWindow());
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        show.mock.calls,
+        [editor, lumine.workspace.getMainWindow()],
+      ),
+    );
   });
-  it("does not run on right click and retires its menu with the tile", () => {
-    const show = spyOn(main, "showDocumentSourceSelector");
+  it("does not run on right click and retires its menu with the tile", (t) => {
+    const show = t.mock.method(main, "showDocumentSourceSelector", () => {});
     view.element.dispatchEvent(new MouseEvent("click", { button: 2 }));
-    expect(show).not.toHaveBeenCalled();
+    assert.equal(show.mock.callCount(), 0);
     lease.dispose();
-    expect(lumine.contextMenu.templateForElement(view.element)).toEqual([]);
+    assert.deepEqual(lumine.contextMenu.templateForElement(view.element), []);
   });
   it("shows a real custom source-picker binding despite its context-only detail", async () => {
     const keys = lumine.keymaps.add("symbol-source-status-shortcut-spec", {
@@ -62,11 +70,11 @@ describe("symbol source status action menu", () => {
     try {
       const menu = lumine.contextMenu.templateForElement(view.element);
       const label = process.platform === "darwin" ? "⌃⌥1" : "Ctrl+Alt+1";
-      expect(menu[0].commandDetail.editor).toBe(editor);
-      expect(menu[0].keyBindingLabel).toBe(label);
+      assert.equal(menu[0].commandDetail.editor, editor);
+      assert.equal(menu[0].keyBindingLabel, label);
       const popup = lumine.contextMenu.show(view.element, menu);
       try {
-        expect(popup.element.querySelector(".menu-item-keystroke").textContent).toBe(label);
+        assert.equal(popup.element.querySelector(".menu-item-keystroke").textContent, label);
       } finally {
         popup.close();
       }
@@ -74,7 +82,7 @@ describe("symbol source status action menu", () => {
         getTitle: () => "Preview",
         element: document.createElement("div"),
       });
-      expect(lumine.contextMenu.templateForElement(view.element)[0].keyBindingLabel).toBe("");
+      assert.equal(lumine.contextMenu.templateForElement(view.element)[0].keyBindingLabel, "");
     } finally {
       keys.dispose();
     }

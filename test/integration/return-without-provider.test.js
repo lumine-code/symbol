@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
 describe("Return from a definition after its provider disappears", () => {
@@ -13,12 +15,23 @@ describe("Return from a definition after its provider disappears", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
   }
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(
+        lumine.shell,
+        method,
+        ((value) => () => {
+          return value;
+        })(Promise.resolve()),
+      );
+    t.mock.method(
+      lumine.application,
+      "openWindow",
+      ((value) => () => {
+        return value;
+      })(Promise.resolve()),
+    );
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("symbol")).mainModule;
     editor = await lumine.workspace.open();
     editor.setText("call\nline\nline\ndefinition\n");
@@ -32,8 +45,8 @@ describe("Return from a definition after its provider disappears", () => {
     });
     await lumine.commands.dispatch(editor.getElement(), "symbol:go-to-definition");
     await waitForPosition(3, 0);
-    expect(editor.getCursorBufferPosition()).toEqual([3, 0]);
-    expect(main.stack.length).toBe(1);
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [3, 0]);
+    assert.equal(main.stack.length, 1);
   });
 
   afterEach(async () => {
@@ -45,25 +58,25 @@ describe("Return from a definition after its provider disappears", () => {
     main = editor = provider = null;
   });
 
-  it("returns through the normal command using its existing history after provider disposal", async () => {
+  it("returns through the normal command using its existing history after provider disposal", async (t) => {
     provider.dispose();
-    expect(main.registry.hasProviders("definition")).toBe(false);
-    spyOn(lumine.notifications, "addWarning");
+    assert.equal(main.registry.hasProviders("definition"), false);
+    t.mock.method(lumine.notifications, "addWarning", () => {});
     await lumine.commands.dispatch(editor.getElement(), "symbol:return-from-definition");
     await waitForPosition(0, 2);
-    expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
-    expect(main.stack.length).toBe(0);
-    expect(lumine.notifications.addWarning).not.toHaveBeenCalled();
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
+    assert.ok(main.stack.length === 0);
+    assert.equal(lumine.notifications.addWarning.mock.callCount(), 0);
   });
 
   it("keeps return navigation working while the provider remains connected", async () => {
     await lumine.commands.dispatch(editor.getElement(), "symbol:return-from-definition");
     await waitForPosition(0, 2);
-    expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
-    expect(main.stack.length).toBe(0);
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
+    assert.ok(main.stack.length === 0);
   });
 
-  it("keeps the newest return position when an older open resumes last", async () => {
+  it("keeps the newest return position when an older open resumes last", async (t) => {
     const workspace = lumine.workspace;
     main.stack.push({
       editorId: editor.id,
@@ -74,7 +87,7 @@ describe("Return from a definition after its provider disappears", () => {
     const gate = Promise.withResolvers();
     const open = workspace.open.bind(workspace);
     let first = true;
-    const requests = spyOn(workspace, "open").and.callFake(async (target, options) => {
+    const requests = t.mock.method(workspace, "open", async (target, options) => {
       if (first) {
         first = false;
         started.resolve();
@@ -94,30 +107,32 @@ describe("Return from a definition after its provider disappears", () => {
         }),
       ]);
       await goBack();
-      expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
-      expect(main.stack.length).toBe(0);
-      const [[olderTarget, olderOptions], [newerTarget, newerOptions]] = requests.calls.allArgs();
-      expect(olderTarget).toBe(editor);
-      expect(newerTarget).toBe(editor);
-      expect(olderOptions.initialLine).toBe(2);
-      expect(olderOptions.signal?.aborted).toBeTrue();
-      expect(newerOptions.initialLine).toBe(0);
-      expect(newerOptions.signal?.aborted).toBeFalse();
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
+      assert.ok(main.stack.length === 0);
+      const [[olderTarget, olderOptions], [newerTarget, newerOptions]] = requests.mock.calls.map(
+        (call) => call.arguments,
+      );
+      assert.equal(olderTarget, editor);
+      assert.equal(newerTarget, editor);
+      assert.equal(olderOptions.initialLine, 2);
+      assert.equal(olderOptions.signal?.aborted, true);
+      assert.ok(newerOptions.initialLine === 0);
+      assert.equal(newerOptions.signal?.aborted, false);
     } finally {
       gate.resolve();
       await older;
     }
-    expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
   });
 
-  it("keeps a newer in-editor definition jump when an older return to a closed file resumes", async () => {
+  it("keeps a newer in-editor definition jump when an older return to a closed file resumes", async (t) => {
     const workspace = lumine.workspace;
-    const closedFile = path.join(__dirname, "fixtures", "js", "sample.js");
+    const closedFile = path.join(__dirname, "../fixtures", "js", "sample.js");
     main.stack.push({ file: closedFile, position: { row: 1, column: 0 } });
     const started = Promise.withResolvers();
     const gate = Promise.withResolvers();
     const open = workspace.open.bind(workspace);
-    const requests = spyOn(workspace, "open").and.callFake(async (target, options) => {
+    const requests = t.mock.method(workspace, "open", async (target, options) => {
       if (target === closedFile) {
         started.resolve();
         await gate.promise;
@@ -135,25 +150,26 @@ describe("Return from a definition after its provider disappears", () => {
       ]);
       definitionPosition = [2, 1];
       await lumine.commands.dispatch(editor.getElement(), "symbol:go-to-definition");
-      expect(editor.getCursorBufferPosition()).toEqual([2, 1]);
-      expect(requests).toHaveBeenCalledTimes(1);
-      expect(requests.calls.mostRecent().args[1].signal.aborted).toBeTrue();
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [2, 1]);
+      assert.equal(requests.mock.callCount(), 1);
+      assert.equal(requests.mock.calls.at(-1).arguments[1].signal.aborted, true);
     } finally {
       gate.resolve();
       await older;
     }
 
-    expect(workspace.getActivePaneItem()).toBe(editor);
-    expect(editor.getCursorBufferPosition()).toEqual([2, 1]);
-    expect(
+    assert.equal(workspace.getActivePaneItem(), editor);
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [2, 1]);
+    assert.equal(
       workspace.getTextEditors().some((candidate) => candidate.getPath() === closedFile),
-    ).toBeFalse();
-    expect(main.stack.length).toBe(2);
-    expect(main.stack.at(-1).editorRef.deref()).toBe(editor);
-    expect(main.stack.at(-1).position).toEqual([3, 0]);
+      false,
+    );
+    assert.equal(main.stack.length, 2);
+    assert.equal(main.stack.at(-1).editorRef.deref(), editor);
+    assert.deepEqual(main.stack.at(-1).position.serialize(), [3, 0]);
   });
 
-  it("returns to the exact previous editor after it moves to an auxiliary window", async () => {
+  it("returns to the exact previous editor after it moves to an auxiliary window", async (t) => {
     const workspace = lumine.workspace;
     const sourcePane = workspace.paneForItem(editor);
     const otherEditor = await workspace.open(null, { pane: sourcePane });
@@ -163,15 +179,15 @@ describe("Return from a definition after its provider disappears", () => {
     const destination = extra.getEditorContainer().getActivePane();
     try {
       await workspace.movePaneItem(editor, { targetPane: destination });
-      const open = spyOn(workspace, "open").and.callThrough();
+      const open = t.mock.method(workspace, "open");
 
       await lumine.commands.dispatch(otherEditor.getElement(), "symbol:return-from-definition");
 
-      expect(open.calls.mostRecent().args[0]).toBe(editor);
-      expect(workspace.paneForItem(editor)).toBe(destination);
-      expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
-      expect(otherEditor.getCursorBufferPosition()).toEqual([0, 1]);
-      expect(main.stack.length).toBe(0);
+      assert.equal(open.mock.calls.at(-1).arguments[0], editor);
+      assert.equal(workspace.paneForItem(editor), destination);
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
+      assert.deepEqual(otherEditor.getCursorBufferPosition().serialize(), [0, 1]);
+      assert.ok(main.stack.length === 0);
     } finally {
       await workspace.discardEditorWindows();
       otherEditor.destroy();

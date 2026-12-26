@@ -1,6 +1,8 @@
+const { describe, it, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { badge } = require("../lib/util");
+const { badge } = require("../../lib/util");
 
 describe("Symbol category badge colors", () => {
   it("keeps the existing palette for category names and UTF-16 labels", () => {
@@ -19,11 +21,13 @@ describe("Symbol category badge colors", () => {
       ["\0", "7"],
     ];
     for (const [label, variant] of examples) {
-      expect(badge(label, { variant: true }).classList.contains(`symbol-badge-variant-${variant}`))
-        .withContext(JSON.stringify(label))
-        .toBeTrue();
+      assert.equal(
+        badge(label, { variant: true }).classList.contains(`symbol-badge-variant-${variant}`),
+        true,
+        JSON.stringify(label),
+      );
     }
-    expect(badge("class").classList.contains("symbol-badge-variant-e")).toBeFalse();
+    assert.equal(badge("class").classList.contains("symbol-badge-variant-e"), false);
   });
 });
 
@@ -46,7 +50,7 @@ describe("Symbol category badge CSS roles", () => {
   let stylesheet, container;
   beforeEach(() => {
     stylesheet = lumine.styles.addStyleSheet(
-      fs.readFileSync(path.join(__dirname, "../styles/main.css"), "utf8"),
+      fs.readFileSync(path.join(__dirname, "../../styles/main.css"), "utf8"),
       { priority: 1000 },
     );
     container = document.createElement("div");
@@ -59,7 +63,7 @@ describe("Symbol category badge CSS roles", () => {
       badge.textContent = "Category";
       container.appendChild(badge);
     }
-    jasmine.attachToDOM(container);
+    globalThis.attachToDOM(container);
   });
   afterEach(() => stylesheet.dispose());
 
@@ -72,8 +76,8 @@ describe("Symbol category badge CSS roles", () => {
       backgrounds.add(background.join(","));
       const bright = Math.max(luminance(background), luminance(foreground));
       const dark = Math.min(luminance(background), luminance(foreground));
-      expect((bright + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
+      assert.ok((bright + 0.05) / (dark + 0.05) >= 4.5);
     }
-    expect(backgrounds.size).toBe(16);
+    assert.equal(backgrounds.size, 16);
   });
 });

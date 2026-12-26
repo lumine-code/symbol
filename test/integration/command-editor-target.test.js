@@ -1,13 +1,16 @@
+const { beforeEach, describe, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Range } = require("lumine");
 
-beforeEach(() => {
+beforeEach((t) => {
   for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-    if (!jasmine.isSpy(lumine.shell[method])) spyOn(lumine.shell, method).and.resolveTo();
-  if (!jasmine.isSpy(lumine.application.openWindow))
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+    if (!(typeof lumine.shell[method]?.mock?.callCount === "function"))
+      t.mock.method(lumine.shell, method, async () => {});
+  if (!(typeof lumine.application.openWindow?.mock?.callCount === "function"))
+    t.mock.method(lumine.application, "openWindow", async () => {});
 });
 
 describe("Symbol command editor targets", () => {
@@ -17,8 +20,7 @@ describe("Symbol command editor targets", () => {
   });
 
   let main, first, second, scratch, temporary, leases, calls;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     if (lumine.packages.isPackageLoaded("symbol")) await lumine.packages.unloadPackage("symbol");
     temporary = fs.realpathSync.native(os.tmpdir());
     scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(temporary, "symbol-targets-")));
@@ -27,14 +29,14 @@ describe("Symbol command editor targets", () => {
     lumine.project.setPaths([scratch]);
     lumine.config.set("symbol.showStatusBarItem", false);
     lumine.config.set("symbol.quickJumpToFileSymbol", false);
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     first = await lumine.workspace.open(path.join(scratch, "first.txt"));
     const pane = lumine.workspace.paneForItem(first);
     pane.splitRight();
     second = await lumine.workspace.open(path.join(scratch, "second.txt"));
     pane.activate();
     main = (await lumine.packages.activatePackage("symbol")).mainModule;
-    calls = jasmine.createSpy("lookup command editor");
+    calls = t.mock.fn();
     leases = [
       lumine.packages.serviceHub.provide("symbol.document-provider", "1.0.0", {
         name: "Owned document symbols",
@@ -84,45 +86,47 @@ describe("Symbol command editor targets", () => {
     });
   });
   it("lists the symbols of the inactive dispatch editor", async () => {
-    expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+    assert.equal(lumine.workspace.getActiveTextEditor(), first);
     await lumine.commands.dispatch(second.getElement(), "symbol:toggle-file-symbols");
     await conditionPromise(
       () =>
         main.fileView?.selectList.getItems().length === 1 && !main.fileView.selectList.isLoading(),
     );
-    expect(calls.calls.mostRecent().args[0]).toBe(second);
-    expect(main.fileView.sourceEditor).toBe(second);
-    expect(main.fileView.selectList.getItems()[0].name).toBe("second.txt");
+    assert.equal(calls.mock.calls.at(-1).arguments[0], second);
+    assert.equal(main.fileView.sourceEditor, second);
+    assert.equal(main.fileView.selectList.getItems()[0].name, "second.txt");
   });
   it("keeps the file-symbol toggle available inside its own modal list", async () => {
     await lumine.commands.dispatch(first.element, "symbol:toggle-file-symbols");
     await conditionPromise(() => main.fileView?.selectListHost.isVisible());
     const target = main.fileView.getElement();
-    expect(lumine.commands.canDispatch(target, "symbol:toggle-file-symbols")).toBe(true);
+    assert.equal(lumine.commands.canDispatch(target, "symbol:toggle-file-symbols"), true);
     await lumine.commands.dispatch(target, "symbol:toggle-file-symbols");
-    expect(main.fileView.selectListHost.isVisible()).toBe(false);
+    assert.equal(main.fileView.selectListHost.isVisible(), false);
   });
   it("resolves a definition from the inactive dispatch editor and records that origin", async () => {
     await lumine.commands.dispatch(second.getElement(), "symbol:go-to-definition");
-    await conditionPromise(() => calls.calls.count() === 1 && main.stack.length === 1);
-    expect(calls.calls.mostRecent().args[0]).toBe(second);
+    await conditionPromise(() => calls.mock.callCount() === 1 && main.stack.length === 1);
+    assert.equal(calls.mock.calls.at(-1).arguments[0], second);
     const destination = lumine.workspace.getActiveTextEditor();
-    expect(destination.getPath()).toBe(second.getPath());
-    expect(lumine.workspace.paneForItem(destination)).toBe(lumine.workspace.paneForItem(second));
-    expect(destination.getCursorBufferPosition()).toEqual([3, 0]);
-    expect(first.getCursorBufferPosition()).toEqual([0, 0]);
-    expect(main.stack[0].editorId).toBe(second.id);
+    assert.equal(destination.getPath(), second.getPath());
+    assert.equal(lumine.workspace.paneForItem(destination), lumine.workspace.paneForItem(second));
+    assert.deepEqual(destination.getCursorBufferPosition().serialize(), [3, 0]);
+    assert.deepEqual(first.getCursorBufferPosition().serialize(), [0, 0]);
+    assert.equal(main.stack[0].editorId, second.id);
   });
 
   for (const phase of ["canProvideDefinitions", "getDefinitions"]) {
-    it(`cancels only the superseded hyperclick during ${phase}`, async () => {
+    it(`cancels only the superseded hyperclick during ${phase}`, async (t) => {
       leases[1].dispose();
       const stalled = Promise.withResolvers();
       const entered = Promise.withResolvers();
       const sibling = Promise.withResolvers();
       const siblingEntered = Promise.withResolvers();
-      const hold = jasmine.createSpy(phase).and.callFake((_editor, { signal }) => {
-        if (hold.calls.count() === 1) {
+      let firstCall = true;
+      const hold = t.mock.fn((_editor, { signal }) => {
+        if (firstCall) {
+          firstCall = false;
           entered.resolve(signal);
           return stalled.promise;
         }
@@ -149,18 +153,18 @@ describe("Symbol command editor targets", () => {
       const retained = await siblingEntered.promise;
       try {
         controller.abort();
-        expect(retiring.aborted).toBeTrue();
-        expect(retained.aborted).toBeFalse();
-        expect(await pending).toBeUndefined();
-        expect(await lookup(controller.signal)).toBeUndefined();
-        expect(hold).toHaveBeenCalledTimes(2);
+        assert.equal(retiring.aborted, true);
+        assert.equal(retained.aborted, false);
+        assert.equal(await pending, undefined);
+        assert.equal(await lookup(controller.signal), undefined);
+        assert.equal(hold.mock.callCount(), 2);
         sibling.resolve(phase === "getDefinitions" ? definitions : true);
         const suggestion = await live;
-        expect(lumine.workspace.getActiveTextEditor()).toBe(first);
+        assert.equal(lumine.workspace.getActiveTextEditor(), first);
         await suggestion.callback();
-        expect(second.getCursorBufferPosition()).toEqual([3, 0]);
-        expect(first.getCursorBufferPosition()).toEqual([0, 0]);
-        expect(main.registry.queries.size).toBe(0);
+        assert.deepEqual(second.getCursorBufferPosition().serialize(), [3, 0]);
+        assert.deepEqual(first.getCursorBufferPosition().serialize(), [0, 0]);
+        assert.ok(main.registry.queries.size === 0);
       } finally {
         stalled.reject(new Error("Late definition failure"));
         sibling.resolve(null);
@@ -175,8 +179,8 @@ describe("Symbol command editor targets", () => {
     const pane = lumine.workspace.paneForItem(second);
     pane.moveItemToPane(second, lumine.workspace.paneForItem(first));
     await suggestion.callback();
-    expect(second.getCursorBufferPosition()).toEqual([0, 0]);
-    expect(main.stack).toEqual([]);
+    assert.deepEqual(second.getCursorBufferPosition().serialize(), [0, 0]);
+    assert.deepEqual(main.stack, []);
   });
 
   it("does not revive an offered definition after package reactivation", async () => {
@@ -186,9 +190,9 @@ describe("Symbol command editor targets", () => {
     await lumine.packages.deactivatePackage("symbol");
     main = (await lumine.packages.activatePackage("symbol")).mainModule;
     await suggestion.callback();
-    expect(await provider.getSuggestionForWord(second, "call", range)).toBeUndefined();
-    expect(second.getCursorBufferPosition()).toEqual([0, 0]);
-    expect(main.stack).toEqual([]);
+    assert.equal(await provider.getSuggestionForWord(second, "call", range), undefined);
+    assert.deepEqual(second.getCursorBufferPosition().serialize(), [0, 0]);
+    assert.deepEqual(main.stack, []);
   });
 
   it("keeps the original pane and cursor in history when focus moves during lookup", async () => {
@@ -220,11 +224,11 @@ describe("Symbol command editor targets", () => {
     await conditionPromise(() => main.stack.length === 1);
 
     const destination = lumine.workspace.getActiveTextEditor();
-    expect(destination.getPath()).toBe(target);
-    expect(lumine.workspace.paneForItem(destination)).toBe(sourcePane);
-    expect(destination.getCursorBufferPosition()).toEqual([1, 1]);
-    expect(main.stack[0].editorId).toBe(first.id);
-    expect(main.stack[0].position).toEqual([1, 1]);
+    assert.equal(destination.getPath(), target);
+    assert.equal(lumine.workspace.paneForItem(destination), sourcePane);
+    assert.deepEqual(destination.getCursorBufferPosition().serialize(), [1, 1]);
+    assert.equal(main.stack[0].editorId, first.id);
+    assert.deepEqual(main.stack[0].position.serialize(), [1, 1]);
   });
 
   it("does not commit a superseded definition after its cell reveal finishes", async () => {
@@ -258,28 +262,31 @@ describe("Symbol command editor targets", () => {
     const retired = view.populate(first);
     try {
       const { signal, pane } = await entered.promise;
-      expect(pane).toBe(sourcePane);
+      assert.equal(pane, sourcePane);
       targetEditor.setCursorBufferPosition([0, 1]);
       await view.populate(second);
-      expect(signal.aborted).toBeTrue();
+      assert.equal(signal.aborted, true);
     } finally {
       gate.resolve();
       await retired;
     }
 
-    expect(targetEditor.getCursorBufferPosition()).toEqual([0, 1]);
-    expect(lumine.workspace.getActiveTextEditor()).toBe(second);
-    expect(view.stack.map(({ editorId }) => editorId)).toEqual([second.id]);
-    expect(view.isVisible()).toBeFalse();
+    assert.deepEqual(targetEditor.getCursorBufferPosition().serialize(), [0, 1]);
+    assert.equal(lumine.workspace.getActiveTextEditor(), second);
+    assert.deepEqual(
+      view.stack.map(({ editorId }) => editorId),
+      [second.id],
+    );
+    assert.equal(view.isVisible(), false);
   });
 
-  it("passes cancellation to a superseded workspace opening", async () => {
+  it("passes cancellation to a superseded workspace opening", async (t) => {
     const workspace = lumine.workspace;
     first.setCursorBufferPosition([0, 1]);
     const open = workspace.open.bind(workspace);
     const entered = Promise.withResolvers();
     const gate = Promise.withResolvers();
-    spyOn(workspace, "open").and.callFake(async (target, options) => {
+    t.mock.method(workspace, "open", async (target, options) => {
       if (target === first.getPath()) {
         entered.resolve(options);
         await gate.promise;
@@ -291,24 +298,27 @@ describe("Symbol command editor targets", () => {
     const retired = view.populate(first);
     try {
       const { pane, signal } = await entered.promise;
-      expect(pane).toBe(workspace.paneForItem(first));
+      assert.equal(pane, workspace.paneForItem(first));
       await view.populate(second);
-      expect(signal.aborted).toBeTrue();
+      assert.equal(signal.aborted, true);
     } finally {
       gate.resolve();
       await retired;
     }
 
-    expect(first.getCursorBufferPosition()).toEqual([0, 1]);
-    expect(workspace.getActiveTextEditor()).toBe(second);
-    expect(view.stack.map(({ editorId }) => editorId)).toEqual([second.id]);
+    assert.deepEqual(first.getCursorBufferPosition().serialize(), [0, 1]);
+    assert.equal(workspace.getActiveTextEditor(), second);
+    assert.deepEqual(
+      view.stack.map(({ editorId }) => editorId),
+      [second.id],
+    );
   });
   it("keeps the ordinary active editor definition lookup", async () => {
     await lumine.commands.dispatch(first.getElement(), "symbol:go-to-definition");
     await conditionPromise(() => main.stack.length === 1);
-    expect(calls.calls.mostRecent().args[0]).toBe(first);
-    expect(first.getCursorBufferPosition()).toEqual([3, 0]);
-    expect(main.stack[0].editorId).toBe(first.id);
+    assert.equal(calls.mock.calls.at(-1).arguments[0], first);
+    assert.deepEqual(first.getCursorBufferPosition().serialize(), [3, 0]);
+    assert.equal(main.stack[0].editorId, first.id);
   });
   it("does not borrow the active editor from an unrelated focused surface", async () => {
     const button = document.createElement("button");
@@ -316,8 +326,8 @@ describe("Symbol command editor targets", () => {
     try {
       button.focus();
       await lumine.commands.dispatch(button, "symbol:toggle-file-symbols");
-      expect(lumine.commands.canDispatch(button, "symbol:toggle-file-symbols")).toBe(false);
-      expect(calls).not.toHaveBeenCalled();
+      assert.equal(lumine.commands.canDispatch(button, "symbol:toggle-file-symbols"), false);
+      assert.equal(calls.mock.callCount(), 0);
     } finally {
       button.remove();
     }

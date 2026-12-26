@@ -1,5 +1,7 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Point, Range, TextBuffer } = require("lumine");
-const trackSymbolCoordinates = require("../lib/track-symbol-coordinates");
+const trackSymbolCoordinates = require("../../lib/track-symbol-coordinates");
 
 describe("Symbol coordinate batches", () => {
   for (const count of [1, 20]) {
@@ -20,7 +22,7 @@ describe("Symbol coordinate batches", () => {
         },
       }));
       trackSymbolCoordinates(symbols, changes);
-      expect(symbols[0].position).toEqual(new Point(2 * count + 1, 3));
+      assert.deepEqual(symbols[0].position, new Point(2 * count + 1, 3));
     });
   }
 
@@ -40,7 +42,7 @@ describe("Symbol coordinate batches", () => {
         },
       },
     ]);
-    expect(symbols[0].position).toEqual(new Point(0, 3));
+    assert.deepEqual(symbols[0].position, new Point(0, 3));
   });
 
   function prepare(symbols) {
@@ -57,7 +59,7 @@ describe("Symbol coordinate batches", () => {
     }));
   }
 
-  it("skips distant blocks without losing endpoints of enclosing ranges", () => {
+  it("skips distant blocks without losing endpoints of enclosing ranges", (t) => {
     const symbols = Array.from({ length: 8192 }, (_, row) => ({
       position: new Point(row, 3),
       range: new Range([row, 0], [row, 8]),
@@ -78,12 +80,12 @@ describe("Symbol coordinate batches", () => {
     prepare(symbols);
     const position = symbols[8191].position;
     const range = symbols[8191].range;
-    spyOn(Point.prototype, "compare").and.callThrough();
+    t.mock.method(Point.prototype, "compare");
     trackSymbolCoordinates(symbols, changes);
-    expect(Point.prototype.compare.calls.count()).toBeLessThan(2000);
-    expect(symbols).toEqual(expected);
-    expect(symbols[8191].position).toBe(position);
-    expect(symbols[8191].range).toBe(range);
+    assert.ok(Point.prototype.compare.mock.callCount() < 2000);
+    assert.deepEqual(symbols, expected);
+    assert.equal(symbols[8191].position, position);
+    assert.equal(symbols[8191].range, range);
   });
 
   it("matches unindexed tracking through mixed edits and subsequent queries of shifted blocks", () => {
@@ -116,11 +118,11 @@ describe("Symbol coordinate batches", () => {
       });
       for (const change of changes) trackSymbolCoordinates(expected, [change]);
       trackSymbolCoordinates(symbols, changes);
-      expect(symbols).toEqual(expected);
+      assert.deepEqual(symbols, expected);
     }
   });
 
-  it("rejects unaffected symbols inside blocks crossed by long enclosing ranges", () => {
+  it("rejects unaffected symbols inside blocks crossed by long enclosing ranges", (t) => {
     const symbols = prepare(
       Array.from({ length: 8192 }, (_, row) => ({
         position: new Point(row, 3),
@@ -137,10 +139,10 @@ describe("Symbol coordinate batches", () => {
       },
     ];
     trackSymbolCoordinates(expected, changes);
-    spyOn(Point.prototype, "compare").and.callThrough();
+    t.mock.method(Point.prototype, "compare");
     trackSymbolCoordinates(symbols, changes);
-    expect(Point.prototype.compare.calls.count()).toBeLessThan(3000);
-    expect(symbols).toEqual(expected);
+    assert.ok(Point.prototype.compare.mock.callCount() < 3000);
+    assert.deepEqual(symbols, expected);
   });
 
   it("does not publish an incomplete index when preparation is cancelled", () => {
@@ -162,10 +164,10 @@ describe("Symbol coordinate batches", () => {
     ];
     trackSymbolCoordinates(expected, changes);
     trackSymbolCoordinates(symbols, changes);
-    expect(symbols).toEqual(expected);
+    assert.deepEqual(symbols, expected);
   });
 
-  it("matches sequential tracking for bulk column edits, boundaries and empty ranges", () => {
+  it("matches sequential tracking for bulk column edits, boundaries and empty ranges", (t) => {
     const symbols = Array.from({ length: 300 }, (_, row) => ({
       position: new Point(row, row % 8),
       range:
@@ -190,10 +192,10 @@ describe("Symbol coordinate batches", () => {
     }
     const expected = clone(symbols);
     for (const change of changes) trackSymbolCoordinates(expected, [change]);
-    spyOn(Point.prototype, "compare").and.callThrough();
+    t.mock.method(Point.prototype, "compare");
     trackSymbolCoordinates(symbols, changes);
-    expect(Point.prototype.compare.calls.count()).toBeLessThan(10000);
-    expect(symbols).toEqual(expected);
+    assert.ok(Point.prototype.compare.mock.callCount() < 10000);
+    assert.deepEqual(symbols, expected);
   });
 
   it("retains sequential coordinates when any change inserts or deletes rows", () => {
@@ -207,7 +209,7 @@ describe("Symbol coordinate batches", () => {
     const expected = clone(symbols);
     for (const change of changes) trackSymbolCoordinates(expected, [change]);
     trackSymbolCoordinates(symbols, changes);
-    expect(symbols).toEqual(expected);
+    assert.deepEqual(symbols, expected);
   });
 
   it("uses point affinity after an earlier edit collapses a structural range", () => {
@@ -233,8 +235,8 @@ describe("Symbol coordinate batches", () => {
       })),
     ];
     trackSymbolCoordinates(symbols, changes);
-    expect(symbols[0].position).toEqual(new Point(2, 2));
-    expect(symbols[0].range).toEqual(new Range([2, 2], [2, 2]));
+    assert.deepEqual(symbols[0].position, new Point(2, 2));
+    assert.deepEqual(symbols[0].range, new Range([2, 2], [2, 2]));
   });
 
   for (const direction of ["ascending", "descending"])
@@ -288,10 +290,10 @@ describe("Symbol coordinate batches", () => {
       prepare(symbols);
       for (const change of changes) trackSymbolCoordinates(expected, [change]);
       trackSymbolCoordinates(symbols, changes);
-      expect(symbols).toEqual(expected);
+      assert.deepEqual(symbols, expected);
       for (let index = 0; index < symbols.length; index++) {
-        expect(symbols[index].position).toBe(identities[index][0]);
-        expect(symbols[index].range).toBe(identities[index][1]);
+        assert.equal(symbols[index].position, identities[index][0]);
+        assert.equal(symbols[index].range, identities[index][1]);
       }
       const followup = [
         {
@@ -303,7 +305,7 @@ describe("Symbol coordinate batches", () => {
       ];
       trackSymbolCoordinates(expected, followup);
       trackSymbolCoordinates(symbols, followup);
-      expect(symbols).toEqual(expected);
+      assert.deepEqual(symbols, expected);
     });
 
   it("shifts a distant symbol suffix once for a large multiline batch", () => {
@@ -339,8 +341,8 @@ describe("Symbol coordinate batches", () => {
         });
       }
     trackSymbolCoordinates(symbols, changes);
-    expect(symbols).toEqual(expected);
-    expect(writes).toBeLessThanOrEqual(symbols.length * 3);
+    assert.deepEqual(symbols, expected);
+    assert.ok(writes <= symbols.length * 3);
   });
 
   it("tracks real independent multiline edits and their undo/redo application batches", () => {
@@ -357,7 +359,7 @@ describe("Symbol coordinate batches", () => {
       batches++;
       for (const change of changes) trackSymbolCoordinates(expected, [change]);
       trackSymbolCoordinates(symbols, changes);
-      expect(symbols).toEqual(expected);
+      assert.deepEqual(symbols, expected);
     });
     try {
       buffer.setTextInIndependentRanges(
@@ -374,7 +376,7 @@ describe("Symbol coordinate batches", () => {
       );
       buffer.undo();
       buffer.redo();
-      expect(batches).toBe(3);
+      assert.equal(batches, 3);
     } finally {
       subscription.dispose();
       buffer.destroy();

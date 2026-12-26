@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { createRequire } = require("node:module");
 const fs = require("@lumine-code/fs-plus");
@@ -5,17 +7,17 @@ const temp = require("@lumine-code/fs-temp");
 const { Icon } = require("lumine");
 let SymbolListView;
 
-const DummyProvider = require("./fixtures/providers/dummy-provider");
-const SecondDummyProvider = require("./fixtures/providers/second-dummy-provider");
-const QuicksortProvider = require("./fixtures/providers/quicksort-provider.js");
-const VerySlowProvider = require("./fixtures/providers/very-slow-provider");
-const HangingProvider = require("./fixtures/providers/hanging-provider");
-const UselessProvider = require("./fixtures/providers/useless-provider.js");
-const EmptyProvider = require("./fixtures/providers/empty-provider.js");
-const TaggedProvider = require("./fixtures/providers/tagged-provider.js");
-const PreferredProvider = require("./fixtures/providers/preferred-provider.js");
-const AbortHonoringProvider = require("./fixtures/providers/abort-honoring-provider.js");
-const LateProvider = require("./fixtures/providers/late-provider.js");
+const DummyProvider = require("../fixtures/providers/dummy-provider");
+const SecondDummyProvider = require("../fixtures/providers/second-dummy-provider");
+const QuicksortProvider = require("../fixtures/providers/quicksort-provider.js");
+const VerySlowProvider = require("../fixtures/providers/very-slow-provider");
+const HangingProvider = require("../fixtures/providers/hanging-provider");
+const UselessProvider = require("../fixtures/providers/useless-provider.js");
+const EmptyProvider = require("../fixtures/providers/empty-provider.js");
+const TaggedProvider = require("../fixtures/providers/tagged-provider.js");
+const PreferredProvider = require("../fixtures/providers/preferred-provider.js");
+const AbortHonoringProvider = require("../fixtures/providers/abort-honoring-provider.js");
+const LateProvider = require("../fixtures/providers/late-provider.js");
 
 async function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -93,7 +95,7 @@ function registerProvider(...args) {
     // If we let the package lazy-activate the first time a command is invoked,
     // we lose an opportunity to add mock providers. So we should activate it
     // manually.
-    lumine.packages.activatePackage("symbol").catch((error) => fail(error));
+    lumine.packages.activatePackage("symbol").catch((error) => assert.fail(error));
   } else {
     for (let provider of args) {
       registerRoles(main, provider);
@@ -110,14 +112,11 @@ describe("symbol", () => {
   let symbolsView, activationPromise, editor, directory, mainModule, languageMode, iconRegistration;
 
   beforeEach(async () => {
-    jasmine.unspy(Date, "now");
-    jasmine.unspy(global, "setTimeout");
-
     lumine.project.setPaths([temp.mkdirSync("other-dir-"), temp.mkdirSync("symbol-spec-")]);
 
     directory = lumine.project.getDirectories()[1];
 
-    fs.copySync(path.join(__dirname, "fixtures", "js"), lumine.project.getPaths()[1]);
+    fs.copySync(path.join(__dirname, "../fixtures", "js"), lumine.project.getPaths()[1]);
 
     lumine.config.set("symbol.showProviderNames", false);
     lumine.config.set("symbol.showIcons", false);
@@ -130,7 +129,7 @@ describe("symbol", () => {
       );
     });
     await lumine.packages.activatePackage("language-javascript");
-    jasmine.attachToDOM(getWorkspaceView());
+    globalThis.attachToDOM(getWorkspaceView());
   });
 
   afterEach(async () => {
@@ -159,7 +158,7 @@ describe("symbol", () => {
     mainModule = lumine.packages.getActivePackage("symbol").mainModule;
     mainModule.consumeDocumentSymbolProvider(provider);
     oldRegistration.dispose();
-    expect(mainModule.registry.broker.providers.document).toContain(provider);
+    assert.ok(mainModule.registry.broker.providers.document.includes(provider));
   });
 
   describe("when toggling file symbols", () => {
@@ -177,60 +176,67 @@ describe("symbol", () => {
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
       symbolsView = getDocumentSymbolsView();
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(5);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 5);
 
       const panelElement = symbolsView.selectListHost.getPanel().getElement();
       const firstPrimaryLine = symbolsView
         .getElement()
         .querySelector("li:first-child .primary-line");
-      expect(panelElement.matches("lumine-panel.modal.symbol")).toBe(true);
-      expect(getComputedStyle(firstPrimaryLine).display).toBe("flex");
+      assert.equal(panelElement.matches("lumine-panel.modal.symbol"), true);
+      assert.equal(getComputedStyle(firstPrimaryLine).display, "flex");
 
-      expect(firstPrimaryLine).toHaveText("Symbol on Row 1");
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(firstPrimaryLine.textContent, "Symbol on Row 1");
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         "Line 1",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .primary-line").textContent,
         "Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .secondary-line").textContent,
         "Line 13",
       );
 
       // No icon-related classes should be added when `showIconsInSymbolsView`
       // is false.
-      expect(
+      assert.equal(
         symbolsView
           .getElement()
           .querySelector("li:first-child .primary-line")
           .classList.contains("icon"),
-      ).toBe(false);
-      expect(
+        false,
+      );
+      assert.equal(
         symbolsView
           .getElement()
           .querySelector("li:first-child .primary-line")
           .classList.contains("no-icon"),
-      ).toBe(false);
+        false,
+      );
     });
 
-    it("prefills the query field if `prefillSelectedText` is `true`", async () => {
+    it("prefills the query field if `prefillSelectedText` is `true`", async (testContext) => {
       lumine.config.set("symbol.prefillSelectedText", true);
       registerProvider(DummyProvider);
       await activationPromise;
-      spyOn(editor, "getSelectedText").and.returnValue("Symbol on Row 13");
+      testContext.mock.method(editor, "getSelectedText", () => "Symbol on Row 13");
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
       symbolsView = getDocumentSymbolsView();
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(1);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 1);
 
-      expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
         "Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         "Line 13",
       );
 
@@ -238,68 +244,75 @@ describe("symbol", () => {
       // can assert that the prefilled query is selected.
       // This allows the user to start typing and replace the prefilled
       // selection if they didn't mean to prefill the query.
-      expect(symbolsView.selectList.getQueryEditor().getSelectedText()).toBe("Symbol on Row 13");
+      assert.equal(symbolsView.selectList.getQueryEditor().getSelectedText(), "Symbol on Row 13");
     });
 
-    it("does not use a mini editor's selection as a symbol query", () => {
+    it("does not use a mini editor's selection as a symbol query", (testContext) => {
       lumine.config.set("symbol.prefillSelectedText", true);
       const miniEditor = lumine.workspace.buildTextEditor({ mini: true });
       const miniElement = lumine.views.getView(miniEditor);
       miniEditor.setText("mini selection");
       miniEditor.selectAll();
       getWorkspaceView().appendChild(miniElement);
-      const toggle = spyOn(mainModule.createProjectView(), "toggle");
+      const toggle = testContext.mock.method(mainModule.createProjectView(), "toggle", () => {});
       try {
         lumine.commands.dispatch(miniElement, "symbol:toggle-project-symbols");
-        expect(toggle).toHaveBeenCalledOnceWith("");
+        assert.deepEqual(
+          toggle.mock.calls.map((call) => call.arguments),
+          [[""]],
+        );
       } finally {
         miniElement.remove();
         miniEditor.destroy();
       }
     });
 
-    it("limits the symbol query to one line of 4096 UTF-16 units before reading text", () => {
+    it("limits the symbol query to one line of 4096 UTF-16 units before reading text", (testContext) => {
       lumine.config.set("symbol.prefillSelectedText", true);
-      const toggle = spyOn(mainModule.createProjectView(), "toggle");
+      const toggle = testContext.mock.method(mainModule.createProjectView(), "toggle", () => {});
       const seed = "😀".repeat(2048);
       editor.setText(seed + "x\ny");
-      const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
+      const read = testContext.mock.method(editor.getBuffer(), "getTextInRange");
       for (const end of [
         [0, 4097],
         [1, 1],
         [0, 4096],
       ]) {
         editor.setSelectedBufferRange([[0, 0], end]);
-        read.calls.reset();
+        read.mock.resetCalls();
         lumine.commands.dispatch(editor.getElement(), "symbol:toggle-project-symbols");
         const accepted = end[1] === 4096;
-        expect(toggle.calls.mostRecent().args[0]).toBe(accepted ? seed : "");
-        expect(read.calls.count()).toBe(accepted ? 1 : 0);
+        assert.equal(toggle.mock.calls.at(-1).arguments[0], accepted ? seed : "");
+        assert.equal(read.mock.callCount(), accepted ? 1 : 0);
       }
     });
 
-    it("does not prefill the query field if `prefillSelectedText` is `false`", async () => {
+    it("does not prefill the query field if `prefillSelectedText` is `false`", async (testContext) => {
       lumine.config.set("symbol.prefillSelectedText", false);
       registerProvider(DummyProvider);
       await activationPromise;
-      spyOn(editor, "getSelectedText").and.returnValue("Symbol on Row 13");
+      testContext.mock.method(editor, "getSelectedText", () => "Symbol on Row 13");
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
       symbolsView = getDocumentSymbolsView();
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(5);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 5);
 
-      expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
         "Symbol on Row 1",
       );
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         "Line 1",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .primary-line").textContent,
         "Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .secondary-line").textContent,
         "Line 13",
       );
     });
@@ -307,7 +320,7 @@ describe("symbol", () => {
     it("does not wait for providers that take too long", async () => {
       registerProvider(VerySlowProvider, DummyProvider);
       await activationPromise;
-      expect(mainModule.registry.broker.providers.document.length).toBe(2);
+      assert.equal(mainModule.registry.broker.providers.document.length, 2);
       lumine.commands.dispatch(getEditorView(), "symbol:toggle-file-symbols");
 
       symbolsView = getDocumentSymbolsView();
@@ -317,42 +330,46 @@ describe("symbol", () => {
         return count > 0;
       });
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(5);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 5);
 
-      expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
         "Symbol on Row 1",
       );
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         "Line 1",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .primary-line").textContent,
         "Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .secondary-line").textContent,
         "Line 13",
       );
     });
 
-    it("does not report a provider for honoring the timeout we set for it", async () => {
+    it("does not report a provider for honoring the timeout we set for it", async (testContext) => {
       // `AbortHonoringProvider` does what the document provider contract asks of a
       // cancelled provider: it stops and comes back with nothing. Cancelling it
       // was our decision, so empty hands are the contract working rather than a
       // provider failing us, and saying otherwise blames it for our own budget.
       registerProvider(AbortHonoringProvider, DummyProvider);
       await activationPromise;
-      spyOn(console, "error").and.callThrough();
+      testContext.mock.method(console, "error");
 
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
       symbolsView = getDocumentSymbolsView();
-      expect(choiceCount(symbolsView)).toBe(5);
+      assert.equal(choiceCount(symbolsView), 5);
 
       // Wait for the moment it gives up rather than sleeping past it.
       await AbortHonoringProvider.answered;
       await getOrScheduleUpdatePromise();
 
-      expect(console.error).not.toHaveBeenCalled();
+      assert.equal(console.error.mock.callCount(), 0);
     });
 
     it("ignores symbols that arrive after it has given up on the provider", async () => {
@@ -365,13 +382,13 @@ describe("symbol", () => {
 
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
       symbolsView = getDocumentSymbolsView();
-      expect(choiceCount(symbolsView)).toBe(5);
+      assert.equal(choiceCount(symbolsView), 5);
 
       await LateProvider.answered;
       await getOrScheduleUpdatePromise();
 
-      expect(choiceCount(symbolsView)).toBe(5);
-      expect(mainModule.registry.cache.get(editor).flat.length).toBe(5);
+      assert.equal(choiceCount(symbolsView), 5);
+      assert.equal(mainModule.registry.cache.get(editor).flat.length, 5);
     });
 
     it("skips providers that hang while answering getDocumentSymbolSources", async () => {
@@ -381,16 +398,16 @@ describe("symbol", () => {
       // responsive provider rather than waiting forever.
       registerProvider(VerySlowProvider, HangingProvider);
       await activationPromise;
-      expect(mainModule.registry.broker.providers.document.length).toBe(2);
+      assert.equal(mainModule.registry.broker.providers.document.length, 2);
 
       let selected = await mainModule.registry.broker.documentSources(editor);
       let names = selected.map((provider) => provider.name);
 
-      expect(names).toContain("Very Slow");
-      expect(names).not.toContain("Hanging");
+      assert.ok(names.includes("Very Slow"));
+      assert.ok(!names.includes("Hanging"));
     });
 
-    it("caches tags until the editor changes", async () => {
+    it("caches tags until the editor changes", async (testContext) => {
       registerProvider(DummyProvider);
       await activationPromise;
       editor = lumine.workspace.getActiveTextEditor();
@@ -398,21 +415,21 @@ describe("symbol", () => {
       symbolsView = getDocumentSymbolsView();
       await symbolsView.cancel();
 
-      spyOn(DummyProvider, "getDocumentSymbols").and.callThrough();
+      testContext.mock.method(DummyProvider, "getDocumentSymbols");
 
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
-      expect(choiceCount(symbolsView)).toBe(5);
-      expect(DummyProvider.getDocumentSymbols).not.toHaveBeenCalled();
+      assert.equal(choiceCount(symbolsView), 5);
+      assert.equal(DummyProvider.getDocumentSymbols.mock.callCount(), 0);
       await symbolsView.cancel();
 
       await editor.save();
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(choiceCount(symbolsView)).toBe(5);
-      expect(DummyProvider.getDocumentSymbols).toHaveBeenCalled();
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(choiceCount(symbolsView), 5);
+      assert.ok(DummyProvider.getDocumentSymbols.mock.callCount() > 0);
       editor.destroy();
-      expect(mainModule.registry.cache.get(editor)).toBeUndefined();
+      assert.equal(mainModule.registry.cache.get(editor), undefined);
     });
 
     it("displays a message when no tags match text in mini-editor", async () => {
@@ -424,45 +441,43 @@ describe("symbol", () => {
       symbolsView.selectList.getQueryEditor().setText("nothing will match this");
 
       await conditionPromise(() => symbolsView.getElement().querySelector(".empty-message"));
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(choiceCount(symbolsView)).toBe(0);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.ok(choiceCount(symbolsView) === 0);
 
-      expect(
-        symbolsView.getElement().querySelector(".empty-message").textContent.length,
-      ).toBeGreaterThan(0);
+      assert.ok(symbolsView.getElement().querySelector(".empty-message").textContent.length > 0);
 
       symbolsView.selectList.getQueryEditor().setText("");
       await conditionPromise(() => choiceCount(symbolsView) > 0);
-      expect(choiceCount(symbolsView)).toBe(5);
-      expect(symbolsView.getElement().querySelector(".empty-message")).toBeNull();
+      assert.equal(choiceCount(symbolsView), 5);
+      assert.equal(symbolsView.getElement().querySelector(".empty-message"), null);
     });
 
     it("moves the cursor to the selected function", async () => {
       registerProvider(DummyProvider);
       await activationPromise;
       editor = lumine.workspace.getActiveTextEditor();
-      expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
       await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
       symbolsView = getDocumentSymbolsView();
 
       symbolsView.getElement().querySelectorAll("li")[1].click();
       await conditionPromise(() => editor.getCursorBufferPosition().row === 3);
       // It'll move to the first non-whitespace character on the line.
-      expect(editor.getCursorBufferPosition()).toEqual([3, 0]);
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [3, 0]);
     });
 
     describe("when there are multiple document providers", () => {
       describe("and none have priority in the user's settings", () => {
-        it("prefers the one with the highest score", async () => {
+        it("prefers the one with the highest score", async (testContext) => {
           registerProvider(DummyProvider, PreferredProvider);
-          spyOn(PreferredProvider, "getDocumentSymbols").and.callThrough();
-          spyOn(DummyProvider, "getDocumentSymbols").and.callThrough();
+          testContext.mock.method(PreferredProvider, "getDocumentSymbols");
+          testContext.mock.method(DummyProvider, "getDocumentSymbols");
           await activationPromise;
           await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
           symbolsView = getDocumentSymbolsView();
-          expect(choiceCount(symbolsView)).toBe(5);
-          expect(DummyProvider.getDocumentSymbols).toHaveBeenCalled();
-          expect(PreferredProvider.getDocumentSymbols).not.toHaveBeenCalled();
+          assert.equal(choiceCount(symbolsView), 5);
+          assert.ok(DummyProvider.getDocumentSymbols.mock.callCount() > 0);
+          assert.equal(PreferredProvider.getDocumentSymbols.mock.callCount(), 0);
         });
       });
 
@@ -471,16 +486,16 @@ describe("symbol", () => {
           lumine.config.set("symbol.preferCertainProviders", ["symbol-provider-preferred"]);
         });
 
-        it("prefers the one with the highest score (providers listed beating those not listed)", async () => {
+        it("prefers the one with the highest score (providers listed beating those not listed)", async (testContext) => {
           registerProvider(DummyProvider, PreferredProvider);
-          spyOn(PreferredProvider, "getDocumentSymbols").and.callThrough();
-          spyOn(DummyProvider, "getDocumentSymbols").and.callThrough();
+          testContext.mock.method(PreferredProvider, "getDocumentSymbols");
+          testContext.mock.method(DummyProvider, "getDocumentSymbols");
           await activationPromise;
           await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
           symbolsView = getDocumentSymbolsView();
-          expect(choiceCount(symbolsView)).toBe(5);
-          expect(DummyProvider.getDocumentSymbols).not.toHaveBeenCalled();
-          expect(PreferredProvider.getDocumentSymbols).toHaveBeenCalled();
+          assert.equal(choiceCount(symbolsView), 5);
+          assert.equal(DummyProvider.getDocumentSymbols.mock.callCount(), 0);
+          assert.ok(PreferredProvider.getDocumentSymbols.mock.callCount() > 0);
         });
       });
 
@@ -494,16 +509,16 @@ describe("symbol", () => {
           ]);
         });
 
-        it("prefers the one with the highest score (providers listed earlier beating those listed later)", async () => {
+        it("prefers the one with the highest score (providers listed earlier beating those listed later)", async (testContext) => {
           registerProvider(DummyProvider, PreferredProvider);
-          spyOn(PreferredProvider, "getDocumentSymbols").and.callThrough();
-          spyOn(DummyProvider, "getDocumentSymbols").and.callThrough();
+          testContext.mock.method(PreferredProvider, "getDocumentSymbols");
+          testContext.mock.method(DummyProvider, "getDocumentSymbols");
           await activationPromise;
           await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
           symbolsView = getDocumentSymbolsView();
-          expect(choiceCount(symbolsView)).toBe(5);
-          expect(DummyProvider.getDocumentSymbols).not.toHaveBeenCalled();
-          expect(PreferredProvider.getDocumentSymbols).toHaveBeenCalled();
+          assert.equal(choiceCount(symbolsView), 5);
+          assert.equal(DummyProvider.getDocumentSymbols.mock.callCount(), 0);
+          assert.ok(PreferredProvider.getDocumentSymbols.mock.callCount() > 0);
         });
       });
 
@@ -520,16 +535,16 @@ describe("symbol", () => {
           lumine.config.set("symbol.preferCertainProviders", ["symbol-provider-dummy"]);
         });
 
-        it("prefers the one with the highest score (providers listed earlier beating those listed later)", async () => {
+        it("prefers the one with the highest score (providers listed earlier beating those listed later)", async (testContext) => {
           registerProvider(DummyProvider, PreferredProvider);
-          spyOn(PreferredProvider, "getDocumentSymbols").and.callThrough();
-          spyOn(DummyProvider, "getDocumentSymbols").and.callThrough();
+          testContext.mock.method(PreferredProvider, "getDocumentSymbols");
+          testContext.mock.method(DummyProvider, "getDocumentSymbols");
           await activationPromise;
           await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
           symbolsView = getDocumentSymbolsView();
-          expect(choiceCount(symbolsView)).toBe(5);
-          expect(DummyProvider.getDocumentSymbols).not.toHaveBeenCalled();
-          expect(PreferredProvider.getDocumentSymbols).toHaveBeenCalled();
+          assert.equal(choiceCount(symbolsView), 5);
+          assert.equal(DummyProvider.getDocumentSymbols.mock.callCount(), 0);
+          assert.ok(PreferredProvider.getDocumentSymbols.mock.callCount() > 0);
         });
       });
     });
@@ -546,12 +561,12 @@ describe("symbol", () => {
         );
         symbolsView = getDocumentSymbolsView();
 
-        expect(document.body.contains(symbolsView.getElement()));
-        expect(choiceCount(symbolsView)).toBe(0);
+        assert.equal(document.body.contains(symbolsView.getElement()), true);
+        assert.ok(choiceCount(symbolsView) === 0);
         const emptyMessage = symbolsView.getElement().querySelector(".empty-message");
-        expect(emptyMessage).toBeVisible();
-        expect(emptyMessage.textContent.length).toBeGreaterThan(0);
-        expect(symbolsView.selectList.getLoadingState()).toBeNull();
+        assert.ok(emptyMessage.offsetWidth || emptyMessage.offsetHeight);
+        assert.ok(emptyMessage.textContent.length > 0);
+        assert.equal(symbolsView.selectList.getLoadingState(), null);
       });
     });
 
@@ -559,15 +574,15 @@ describe("symbol", () => {
       it("does not show the list view", async () => {
         registerProvider(UselessProvider);
         await activationPromise;
-        expect(mainModule.registry.broker.providers.document.length).toBe(1);
+        assert.equal(mainModule.registry.broker.providers.document.length, 1);
         lumine.commands.dispatch(getEditorView(), "symbol:toggle-file-symbols");
 
         await wait(1000);
         symbolsView = getDocumentSymbolsView();
 
         // List view should not be visible, nor should it have any options.
-        expect(symbolsView.getElement().querySelectorAll("li").length).toBe(0);
-        expect(symbolsView.getElement()).not.toBeVisible();
+        assert.ok(symbolsView.getElement().querySelectorAll("li").length === 0);
+        assert.ok(!(symbolsView.getElement().offsetWidth || symbolsView.getElement().offsetHeight));
       });
     });
 
@@ -582,49 +597,55 @@ describe("symbol", () => {
         await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
         symbolsView = getDocumentSymbolsView();
 
-        expect(symbolsView.selectList.getLoadingState()).toBeNull();
-        expect(document.body.contains(symbolsView.getElement())).toBe(true);
-        expect(symbolsView.getElement().querySelectorAll("li").length).toBe(5);
+        assert.equal(symbolsView.selectList.getLoadingState(), null);
+        assert.equal(document.body.contains(symbolsView.getElement()), true);
+        assert.equal(symbolsView.getElement().querySelectorAll("li").length, 5);
 
-        expect(
+        assert.equal(
           symbolsView
             .getElement()
             .querySelector("li:first-child .primary-line")
             .classList.contains("icon-package"),
-        ).toBe(true);
-        expect(
+          true,
+        );
+        assert.equal(
           symbolsView
             .getElement()
             .querySelector("li:first-child .secondary-line")
             .classList.contains("no-icon"),
-        ).toBe(true);
+          true,
+        );
 
-        expect(
+        assert.equal(
           symbolsView
             .getElement()
             .querySelector("li:nth-child(2) .primary-line")
             .classList.contains("icon-key"),
-        ).toBe(true);
-        expect(
+          true,
+        );
+        assert.equal(
           symbolsView
             .getElement()
             .querySelector("li:nth-child(3) .primary-line")
             .classList.contains("icon-gear"),
-        ).toBe(true);
-        expect(
+          true,
+        );
+        assert.equal(
           symbolsView
             .getElement()
             .querySelector("li:nth-child(4) .primary-line")
             .classList.contains("icon-tag"),
-        ).toBe(true);
+          true,
+        );
 
         // Simulate lack of icon on a random element.
-        expect(
+        assert.equal(
           symbolsView
             .getElement()
             .querySelector("li:nth-child(5) .primary-line")
             .classList.contains("no-icon"),
-        ).toBe(true);
+          true,
+        );
       });
 
       it("routes a provider's explicit icon through the shared name registry", async () => {
@@ -632,7 +653,10 @@ describe("symbol", () => {
         await activationPromise;
         await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
         symbolsView = getDocumentSymbolsView();
-        expect(symbolsView.getElement().querySelector("li:first-child .icon-package")).toExist();
+        assert.ok(
+          symbolsView.getElement().querySelector("li:first-child .icon-package") instanceof
+            HTMLElement,
+        );
 
         iconRegistration = lumine.icons.addProvider(
           {
@@ -647,7 +671,10 @@ describe("symbol", () => {
           },
           { priority: 100 },
         );
-        expect(symbolsView.getElement().querySelector("li:first-child .icon-flame")).toExist();
+        assert.ok(
+          symbolsView.getElement().querySelector("li:first-child .icon-flame") instanceof
+            HTMLElement,
+        );
       });
     });
   });
@@ -657,19 +684,19 @@ describe("symbol", () => {
       await lumine.workspace.open(directory.resolve("sample.js"));
     });
 
-    it("opens the definitions already fetched for hyperclick without another provider request", async () => {
+    it("opens the definitions already fetched for hyperclick without another provider request", async (testContext) => {
       registerProvider(TaggedProvider);
       editor = lumine.workspace.getActiveTextEditor();
-      spyOn(mainModule.registry, "findDefinitions").and.callThrough();
+      testContext.mock.method(mainModule.registry, "findDefinitions");
       const range = new (require("lumine").Range)([0, 1], [0, 3]);
       const suggestion = await mainModule
         .provideHyperclick()
         .getSuggestionForWord(editor, "call", range);
-      expect(suggestion.range).toBe(range);
+      assert.equal(suggestion.range, range);
       await suggestion.callback();
-      expect(mainModule.registry.findDefinitions).toHaveBeenCalledTimes(1);
-      expect(getEditor().getPath()).toBe(directory.resolve("tagged.js"));
-      expect(getEditor().getCursorBufferPosition()).toEqual([2, 0]);
+      assert.equal(mainModule.registry.findDefinitions.mock.callCount(), 1);
+      assert.equal(getEditor().getPath(), directory.resolve("tagged.js"));
+      assert.deepEqual(getEditor().getCursorBufferPosition().serialize(), [2, 0]);
     });
 
     describe("when no definition is found", () => {
@@ -684,7 +711,7 @@ describe("symbol", () => {
         lumine.commands.dispatch(getEditorView(), "symbol:toggle-project-symbols");
         await wait(100);
 
-        expect(editor.getCursorBufferPosition()).toEqual([0, 2]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 2]);
       });
     });
 
@@ -695,9 +722,9 @@ describe("symbol", () => {
         editor = lumine.workspace.getActiveTextEditor();
       });
 
-      it("moves the cursor to the definition", async () => {
+      it("moves the cursor to the definition", async (testContext) => {
         editor.setCursorBufferPosition([6, 24]);
-        spyOn(SymbolListView.prototype, "moveToPosition").and.callThrough();
+        testContext.mock.method(SymbolListView.prototype, "moveToPosition");
         lumine.config.set("editor.scrollZone", [20, 75]);
         const scrollRequests = [];
         const subscription = editor.onDidRequestAutoscroll((request) =>
@@ -707,10 +734,13 @@ describe("symbol", () => {
         lumine.commands.dispatch(getEditorView(), "symbol:go-to-definition");
 
         await conditionPromise(() => {
-          return SymbolListView.prototype.moveToPosition.calls.count() === 1;
+          return SymbolListView.prototype.moveToPosition.mock.callCount() === 1;
         });
-        expect(editor.getCursorBufferPosition()).toEqual([2, 0]);
-        expect(scrollRequests.map((request) => request.options.mode)).toEqual([[20, 75]]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [2, 0]);
+        assert.deepEqual(
+          scrollRequests.map((request) => request.options.mode),
+          [[20, 75]],
+        );
         subscription.dispose();
       });
     });
@@ -729,7 +759,7 @@ describe("symbol", () => {
         TaggedProvider.reset();
       });
 
-      it("displays matches and opens the selected match", async () => {
+      it("displays matches and opens the selected match", async (testContext) => {
         editor.setCursorBufferPosition([8, 14]);
         lumine.commands.dispatch(getEditorView(), "symbol:go-to-definition");
         symbolsView = getDocumentSymbolsView();
@@ -738,22 +768,26 @@ describe("symbol", () => {
           return symbolsView.getElement().querySelectorAll("li").length > 0;
         });
 
-        expect(choiceCount(symbolsView)).toBe(2);
-        expect(symbolsView.getElement()).toBeVisible();
-        spyOn(SymbolListView.prototype, "moveToPosition").and.callThrough();
+        assert.equal(choiceCount(symbolsView), 2);
+        assert.ok(symbolsView.getElement().offsetWidth || symbolsView.getElement().offsetHeight);
+        testContext.mock.method(SymbolListView.prototype, "moveToPosition");
         symbolsView.selectList.confirmSelection();
 
         await conditionPromise(() => {
-          return SymbolListView.prototype.moveToPosition.calls.count() === 1;
+          return SymbolListView.prototype.moveToPosition.mock.callCount() === 1;
         });
 
         editor = lumine.workspace.getActiveTextEditor();
 
-        expect(lumine.workspace.getActiveTextEditor().getPath()).toBe(
+        assert.equal(
+          lumine.workspace.getActiveTextEditor().getPath(),
           directory.resolve("other-file.js"),
         );
 
-        expect(lumine.workspace.getActiveTextEditor().getCursorBufferPosition()).toEqual([2, 0]);
+        assert.deepEqual(
+          lumine.workspace.getActiveTextEditor().getCursorBufferPosition().serialize(),
+          [2, 0],
+        );
       });
     });
   });
@@ -771,26 +805,26 @@ describe("symbol", () => {
         editor.setCursorBufferPosition([6, 0]);
         lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        expect(editor.getCursorBufferPosition()).toEqual([6, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [6, 0]);
       });
 
-      it("returns to the previous row and column", async () => {
+      it("returns to the previous row and column", async (testContext) => {
         editor.setCursorBufferPosition([6, 24]);
         editor = lumine.workspace.getActiveTextEditor();
-        spyOn(SymbolListView.prototype, "moveToPosition").and.callThrough();
+        testContext.mock.method(SymbolListView.prototype, "moveToPosition");
         lumine.commands.dispatch(getEditorView(), "symbol:go-to-definition");
 
         await conditionPromise(() => {
-          return SymbolListView.prototype.moveToPosition.calls.count() === 1;
+          return SymbolListView.prototype.moveToPosition.mock.callCount() === 1;
         });
 
-        expect(getEditor()).toBe(editor);
+        assert.equal(getEditor(), editor);
 
-        expect(getEditor().getCursorBufferPosition()).toEqual([2, 0]);
+        assert.deepEqual(getEditor().getCursorBufferPosition().serialize(), [2, 0]);
         await lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        expect(SymbolListView.prototype.moveToPosition).toHaveBeenCalledTimes(1);
-        expect(getEditor().getCursorBufferPosition()).toEqual([6, 24]);
+        assert.equal(SymbolListView.prototype.moveToPosition.mock.callCount(), 1);
+        assert.deepEqual(getEditor().getCursorBufferPosition().serialize(), [6, 24]);
       });
     });
 
@@ -806,61 +840,61 @@ describe("symbol", () => {
         editor.setCursorBufferPosition([6, 0]);
         lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        expect(editor.getCursorBufferPosition()).toEqual([6, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [6, 0]);
       });
 
-      it("returns to the previous row and column", async () => {
+      it("returns to the previous row and column", async (testContext) => {
         editor.setCursorBufferPosition([6, 24]);
         editor = lumine.workspace.getActiveTextEditor();
-        spyOn(SymbolListView.prototype, "moveToPosition").and.callThrough();
+        testContext.mock.method(SymbolListView.prototype, "moveToPosition");
         lumine.commands.dispatch(getEditorView(), "symbol:go-to-definition");
 
         await conditionPromise(() => {
-          return SymbolListView.prototype.moveToPosition.calls.count() === 1;
+          return SymbolListView.prototype.moveToPosition.mock.callCount() === 1;
         });
 
-        expect(getEditor()).not.toBe(editor);
+        assert.notEqual(getEditor(), editor);
 
-        expect(getEditor().getCursorBufferPosition()).toEqual([2, 0]);
-        const reopen = spyOn(lumine.workspace, "open").and.callThrough();
+        assert.deepEqual(getEditor().getCursorBufferPosition().serialize(), [2, 0]);
+        const reopen = testContext.mock.method(lumine.workspace, "open");
         await lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        expect(SymbolListView.prototype.moveToPosition).toHaveBeenCalledTimes(1);
-        const [target, options] = reopen.calls.mostRecent().args;
-        expect(target).toBe(editor);
-        expect(options.searchAllPanes).toBeTrue();
-        expect(options.initialLine).toBe(6);
-        expect(options.initialColumn).toBe(24);
-        expect(options.signal?.aborted).toBeFalse();
-        expect(getEditor()).toBe(editor);
-        expect(getEditor().getCursorBufferPosition()).toEqual([6, 24]);
+        assert.equal(SymbolListView.prototype.moveToPosition.mock.callCount(), 1);
+        const [target, options] = reopen.mock.calls.at(-1).arguments;
+        assert.equal(target, editor);
+        assert.equal(options.searchAllPanes, true);
+        assert.equal(options.initialLine, 6);
+        assert.equal(options.initialColumn, 24);
+        assert.equal(options.signal?.aborted, false);
+        assert.equal(getEditor(), editor);
+        assert.deepEqual(getEditor().getCursorBufferPosition().serialize(), [6, 24]);
       });
 
-      it("returns to the saved file after its previous editor has closed", async () => {
+      it("returns to the saved file after its previous editor has closed", async (testContext) => {
         editor.setCursorBufferPosition([6, 24]);
         editor = lumine.workspace.getActiveTextEditor();
-        spyOn(SymbolListView.prototype, "moveToPosition").and.callThrough();
+        testContext.mock.method(SymbolListView.prototype, "moveToPosition");
         lumine.commands.dispatch(getEditorView(), "symbol:go-to-definition");
 
         await conditionPromise(() => {
-          return SymbolListView.prototype.moveToPosition.calls.count() === 1;
+          return SymbolListView.prototype.moveToPosition.mock.callCount() === 1;
         });
 
-        expect(getEditor()).not.toBe(editor);
+        assert.notEqual(getEditor(), editor);
         let editorPath = editor.getPath();
         let editorId = editor.id;
         await lumine.workspace.getActivePane().destroyItem(editor);
 
-        expect(getEditor().getCursorBufferPosition()).toEqual([2, 0]);
+        assert.deepEqual(getEditor().getCursorBufferPosition().serialize(), [2, 0]);
         await lumine.commands.dispatch(getEditorView(), "symbol:return-from-definition");
 
-        expect(SymbolListView.prototype.moveToPosition).toHaveBeenCalledTimes(1);
+        assert.equal(SymbolListView.prototype.moveToPosition.mock.callCount(), 1);
 
         // Make sure this is a different instance of TextEditor for the same
         // path.
-        expect(getEditor().getPath()).toBe(editorPath);
-        expect(getEditor().id).not.toBe(editorId);
-        expect(getEditor().getCursorBufferPosition()).toEqual([6, 24]);
+        assert.equal(getEditor().getPath(), editorPath);
+        assert.notEqual(getEditor().id, editorId);
+        assert.deepEqual(getEditor().getCursorBufferPosition().serialize(), [6, 24]);
       });
     });
   });
@@ -880,35 +914,46 @@ describe("symbol", () => {
         return getDocumentSymbolsView() && choiceCount(getDocumentSymbolsView()) > 0;
       });
       symbolsView = getDocumentSymbolsView();
-      expect(choiceCount(symbolsView)).toBe(5);
+      assert.equal(choiceCount(symbolsView), 5);
     });
 
-    it("debounces workspace queries while a user continues typing", async () => {
-      const searches = jasmine.createSpy("searches").and.returnValue([]);
+    it("debounces workspace queries while a user continues typing", async (testContext) => {
+      const searches = testContext.mock.fn(
+        ((value) => () => {
+          return value;
+        })([]),
+      );
       registerProvider({
         name: "Workspace",
         packageName: "workspace-fixture",
         searchWorkspaceSymbols: searches,
       });
       lumine.commands.dispatch(getWorkspaceView(), "symbol:toggle-project-symbols");
-      await conditionPromise(() => searches.calls.count() === 1);
+      await conditionPromise(() => searches.mock.callCount() === 1);
       symbolsView = getDocumentSymbolsView();
       const queryEditor = symbolsView.selectList.getQueryEditor();
       queryEditor.setText("a");
       await wait(50);
       queryEditor.setText("ab");
       await wait(100);
-      expect(searches.calls.count()).toBe(1);
-      await conditionPromise(() => searches.calls.count() === 2);
-      expect(searches.calls.mostRecent().args[0]).toBe("ab");
-      expect(searches.calls.allArgs().map(([query]) => query)).not.toContain("a");
+      assert.equal(searches.mock.callCount(), 1);
+      await conditionPromise(() => searches.mock.callCount() === 2);
+      assert.equal(searches.mock.calls.at(-1).arguments[0], "ab");
+      assert.ok(
+        !searches.mock.calls
+          .map((call) => call.arguments)
+          .map(([query]) => query)
+          .includes("a"),
+      );
     });
 
-    it("displays a deferred workspace symbol and resolves its position when opened", async () => {
+    it("displays a deferred workspace symbol and resolves its position when opened", async (testContext) => {
       const path = directory.resolve("other-file.js");
-      const resolveLocation = jasmine
-        .createSpy("resolve location")
-        .and.resolveTo({ name: "Deferred target", path, position: [6, 2] });
+      const resolveLocation = testContext.mock.fn(
+        ((value) => () => {
+          return Promise.resolve(value);
+        })({ name: "Deferred target", path, position: [6, 2] }),
+      );
       registerProvider({
         name: "Workspace",
         packageName: "workspace-fixture",
@@ -916,15 +961,19 @@ describe("symbol", () => {
       });
       await dispatchAndWaitForChoices("symbol:toggle-project-symbols");
       symbolsView = getDocumentSymbolsView();
-      expect(symbolsView.getElement().querySelector("li .location").textContent).toMatch(
+      assert.match(
+        symbolsView.getElement().querySelector("li .location").textContent,
         /other-file\.js$/,
       );
-      expect(resolveLocation).not.toHaveBeenCalled();
+      assert.equal(resolveLocation.mock.callCount(), 0);
       const item = symbolsView.selectList.getSelectedItem();
-      expect(await symbolsView.openSelectedSymbol(item)).toBe(true);
-      expect(resolveLocation).toHaveBeenCalledTimes(1);
-      expect(lumine.workspace.getActiveTextEditor().getPath()).toBe(path);
-      expect(lumine.workspace.getActiveTextEditor().getCursorBufferPosition()).toEqual([6, 2]);
+      assert.equal(await symbolsView.openSelectedSymbol(item), true);
+      assert.equal(resolveLocation.mock.callCount(), 1);
+      assert.equal(lumine.workspace.getActiveTextEditor().getPath(), path);
+      assert.deepEqual(
+        lumine.workspace.getActiveTextEditor().getCursorBufferPosition().serialize(),
+        [6, 2],
+      );
     });
     it("displays all symbols", async () => {
       registerProvider(DummyProvider);
@@ -932,48 +981,54 @@ describe("symbol", () => {
       await dispatchAndWaitForChoices("symbol:toggle-project-symbols");
       symbolsView = getDocumentSymbolsView();
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(5);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 5);
 
       let root = lumine.project.getPaths()[1];
       let resolved = directory.resolve("other-file.js");
       let relative = `${path.basename(root)}${resolved.replace(root, "")}`;
 
-      expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
         "Symbol on Row 1",
       );
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         `${relative}:1`,
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .primary-line").textContent,
         "Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .secondary-line").textContent,
         `${relative}:13`,
       );
     });
 
-    it("prefills the query field if `prefillSelectedText` is `true`", async () => {
+    it("prefills the query field if `prefillSelectedText` is `true`", async (testContext) => {
       lumine.config.set("symbol.prefillSelectedText", true);
       registerProvider(DummyProvider);
       await activationPromise;
-      spyOn(editor, "getSelectedText").and.returnValue("Symbol on Row 13");
+      testContext.mock.method(editor, "getSelectedText", () => "Symbol on Row 13");
       await dispatchAndWaitForChoices("symbol:toggle-project-symbols");
       symbolsView = getDocumentSymbolsView();
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(1);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 1);
 
       let root = lumine.project.getPaths()[1];
       let resolved = directory.resolve("other-file.js");
       let relative = `${path.basename(root)}${resolved.replace(root, "")}`;
 
-      expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
         "Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         `${relative}:13`,
       );
     });
@@ -985,54 +1040,62 @@ describe("symbol", () => {
       await dispatchAndWaitForChoices("symbol:toggle-project-symbols");
       symbolsView = getDocumentSymbolsView();
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(10);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 10);
 
       let root = lumine.project.getPaths()[1];
       let resolved = directory.resolve("other-file.js");
       let relative = `${path.basename(root)}${resolved.replace(root, "")}`;
 
-      expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
         "Symbol on Row 1",
       );
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         `${relative}:1`,
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .primary-line").textContent,
         "(Second) Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .secondary-line").textContent,
         `${relative}:13`,
       );
     });
 
-    it("does not prefill the query field if `prefillSelectedText` is `false`", async () => {
+    it("does not prefill the query field if `prefillSelectedText` is `false`", async (testContext) => {
       lumine.config.set("symbol.prefillSelectedText", false);
       registerProvider(DummyProvider);
       await activationPromise;
-      spyOn(editor, "getSelectedText").and.returnValue("Symbol on Row 13");
+      testContext.mock.method(editor, "getSelectedText", () => "Symbol on Row 13");
       await dispatchAndWaitForChoices("symbol:toggle-project-symbols");
       symbolsView = getDocumentSymbolsView();
 
-      expect(symbolsView.selectList.getLoadingState()).toBeNull();
-      expect(document.body.contains(symbolsView.getElement())).toBe(true);
-      expect(symbolsView.getElement().querySelectorAll("li").length).toBe(5);
+      assert.equal(symbolsView.selectList.getLoadingState(), null);
+      assert.equal(document.body.contains(symbolsView.getElement()), true);
+      assert.equal(symbolsView.getElement().querySelectorAll("li").length, 5);
 
       let root = lumine.project.getPaths()[1];
       let resolved = directory.resolve("other-file.js");
       let relative = `${path.basename(root)}${resolved.replace(root, "")}`;
 
-      expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
         "Symbol on Row 1",
       );
-      expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
         `${relative}:1`,
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .primary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .primary-line").textContent,
         "Symbol on Row 13",
       );
-      expect(symbolsView.getElement().querySelector("li:last-child .secondary-line")).toHaveText(
+      assert.equal(
+        symbolsView.getElement().querySelector("li:last-child .secondary-line").textContent,
         `${relative}:13`,
       );
     });
@@ -1046,16 +1109,18 @@ describe("symbol", () => {
         registerProvider(TaggedProvider);
         await lumine.workspace.open(directory.resolve("tagged.js"));
         await activationPromise;
-        expect(getWorkspaceView().querySelector(".symbol")).toBeNull();
+        assert.equal(getWorkspaceView().querySelector(".symbol"), null);
         await dispatchAndWaitForChoices("symbol:toggle-project-symbols");
         symbolsView = getDocumentSymbolsView();
 
-        expect(choiceCount(symbolsView)).toBe(1);
+        assert.equal(choiceCount(symbolsView), 1);
 
-        expect(symbolsView.getElement().querySelector("li:first-child .primary-line")).toHaveText(
+        assert.equal(
+          symbolsView.getElement().querySelector("li:first-child .primary-line").textContent,
           "callMeMaybe",
         );
-        expect(symbolsView.getElement().querySelector("li:first-child .secondary-line")).toHaveText(
+        assert.equal(
+          symbolsView.getElement().querySelector("li:first-child .secondary-line").textContent,
           "tagged.js:3",
         );
       });
@@ -1065,22 +1130,22 @@ describe("symbol", () => {
       describe("when the file doesn't exist", () => {
         beforeEach(async () => fs.removeSync(directory.resolve("tagged.js")));
 
-        it("doesn't open the editor", async () => {
+        it("doesn't open the editor", async (testContext) => {
           registerProvider(TaggedProvider);
           await activationPromise;
           await dispatchAndWaitForChoices("symbol:toggle-project-symbols");
           symbolsView = getDocumentSymbolsView();
 
-          spyOn(lumine.workspace, "open").and.callThrough();
+          testContext.mock.method(lumine.workspace, "open");
 
           symbolsView.getElement().querySelector("li:first-child").click();
 
           await conditionPromise(() => symbolsView.selectList.getStatus());
 
-          expect(lumine.workspace.open).not.toHaveBeenCalled();
+          assert.equal(lumine.workspace.open.mock.callCount(), 0);
           const status = symbolsView.selectList.getStatus();
-          expect(status.message.length).toBeGreaterThan(0);
-          expect(status.type).toBe("error");
+          assert.ok(status.message.length > 0);
+          assert.equal(status.type, "error");
         });
       });
     });
@@ -1100,8 +1165,8 @@ describe("symbol", () => {
         await symbolsView.selectList.setQuery("quicksort");
         let resultView = symbolsView.getElement().querySelector(".selected");
         let matches = resultView.querySelectorAll(".character-match");
-        expect(matches.length).toBe(1);
-        expect(matches[0].textContent).toBe("quicksort");
+        assert.equal(matches.length, 1);
+        assert.equal(matches[0].textContent, "quicksort");
       });
 
       it("highlights a partial match", async () => {
@@ -1113,8 +1178,8 @@ describe("symbol", () => {
 
         let resultView = symbolsView.getElement().querySelector(".selected");
         let matches = resultView.querySelectorAll(".character-match");
-        expect(matches.length).toBe(1);
-        expect(matches[0].textContent).toBe("quick");
+        assert.equal(matches.length, 1);
+        assert.equal(matches[0].textContent, "quick");
       });
 
       it("highlights multiple matches in the symbol name", async () => {
@@ -1126,9 +1191,9 @@ describe("symbol", () => {
 
         let resultView = symbolsView.getElement().querySelector(".selected");
         let matches = resultView.querySelectorAll(".character-match");
-        expect(matches.length).toBe(2);
-        expect(matches[0].textContent).toBe("quic");
-        expect(matches[1].textContent).toBe("ort");
+        assert.equal(matches.length, 2);
+        assert.equal(matches[0].textContent, "quic");
+        assert.equal(matches[1].textContent, "ort");
       });
     });
 
@@ -1144,13 +1209,13 @@ describe("symbol", () => {
         registerProvider(DummyProvider);
         await activationPromise;
         editor = lumine.workspace.getActiveTextEditor();
-        expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
         await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
         symbolsView = getDocumentSymbolsView();
 
         symbolsView.selectList.selectNext();
 
-        expect(editor.getCursorBufferPosition()).toEqual([3, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [3, 0]);
       });
 
       // NOTE: If this test fails, could it have been because you opened the
@@ -1160,7 +1225,12 @@ describe("symbol", () => {
         lumine.config.set("symbol.prefillSelectedText", false);
         registerProvider(DummyProvider);
         await activationPromise;
-        const bufferRanges = [{ start: { row: 0, column: 0 }, end: { row: 0, column: 3 } }];
+        const bufferRanges = [
+          [
+            [0, 0],
+            [0, 3],
+          ],
+        ];
         editor = lumine.workspace.getActiveTextEditor();
         editor.setSelectedBufferRanges(bufferRanges);
 
@@ -1168,10 +1238,13 @@ describe("symbol", () => {
         symbolsView = getDocumentSymbolsView();
 
         symbolsView.selectList.selectNext();
-        expect(editor.getCursorBufferPosition()).toEqual([3, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [3, 0]);
 
         symbolsView.selectListHost.cancel();
-        expect(editor.getSelectedBufferRanges()).toEqual(bufferRanges);
+        assert.deepEqual(
+          editor.getSelectedBufferRanges().map((range) => range.serialize()),
+          bufferRanges,
+        );
       });
     });
 
@@ -1185,12 +1258,12 @@ describe("symbol", () => {
         registerProvider(DummyProvider);
         await activationPromise;
         editor = lumine.workspace.getActiveTextEditor();
-        expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
 
         await dispatchAndWaitForChoices("symbol:toggle-file-symbols");
         symbolsView = getDocumentSymbolsView();
         symbolsView.selectList.selectNext();
-        expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
       });
     });
   });

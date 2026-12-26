@@ -51,7 +51,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_DISABLE_SHELLING_OUT_FOR_ENVIRONMENT: "true"
       LUMINE_HOME: ${{ github.workspace }}/symbol-spec-home
       XDG_CONFIG_HOME: ${{ github.workspace }}/symbol-spec-home
@@ -98,12 +97,12 @@ jobs:
       - name: Install spec dependency packages
         working-directory: lumine
         run: node script/install-spec-packages.js --package ../symbol --home "$LUMINE_HOME" --github-env "$GITHUB_ENV"
-      - name: Run the Jasmine spec suite
+      - name: Run the Node integration tests
         working-directory: lumine
         timeout-minutes: 20
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run --auto-servernum npm start -- --test ../symbol/spec
+            xvfb-run --auto-servernum node script/test-renderer.js ../symbol/test/integration
           else
-            npm start -- --test ../symbol/spec
+            node script/test-renderer.js ../symbol/test/integration
           fi

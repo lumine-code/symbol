@@ -1,5 +1,7 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Point } = require("lumine");
-const DocumentWork = require("../lib/document-work");
+const DocumentWork = require("../../lib/document-work");
 
 describe("document snapshot work", () => {
   it("sorts unordered results stably across tasks", async () => {
@@ -11,14 +13,14 @@ describe("document snapshot work", () => {
     const result = await DocumentWork.run(DocumentWork.sort(symbols), {
       yieldTask: async () => yields++,
     });
-    expect(yields).toBeGreaterThan(1);
+    assert.ok(yields > 1);
     for (let index = 1; index < result.length; index++) {
-      expect(result[index - 1].position.compare(result[index].position)).toBeLessThanOrEqual(0);
+      assert.ok(result[index - 1].position.compare(result[index].position) <= 0);
       if (result[index - 1].position.isEqual(result[index].position)) {
-        expect(Number(result[index - 1].name)).toBeLessThan(Number(result[index].name));
+        assert.ok(Number(result[index - 1].name) < Number(result[index].name));
       }
     }
-    expect(new Set(result).size).toBe(symbols.length);
+    assert.equal(new Set(result).size, symbols.length);
   });
 
   it("closes cancelled work without exposing a partial result", async () => {
@@ -40,9 +42,9 @@ describe("document snapshot work", () => {
       signal: controller.signal,
       yieldTask: async () => controller.abort(),
     });
-    expect(result).toBeNull();
-    expect(visited).toBeLessThan(10000);
-    expect(closed).toBe(true);
+    assert.equal(result, null);
+    assert.ok(visited < 10000);
+    assert.equal(closed, true);
   });
 
   it("stops a provider that cancels synchronously before reading another symbol", async () => {
@@ -52,6 +54,6 @@ describe("document snapshot work", () => {
       yield;
       throw new Error("Read a retired symbol");
     }
-    expect(await DocumentWork.run(work(), { signal: controller.signal })).toBeNull();
+    assert.equal(await DocumentWork.run(work(), { signal: controller.signal }), null);
   });
 });
