@@ -165,12 +165,8 @@ describe("document source routing", () => {
     await registry.setDocumentSource(editor, "syntax");
     assert.equal((await registry.getFileSymbols(detached))[0].name, "syntax");
     const saved = storage.get("documentSources", []);
-    assert.ok(
-      ((items, expected) => items.some((item) => isDeepStrictEqual(item, expected)))(saved, [
-        `buffer:${editor.getBuffer().getId()}`,
-        "syntax",
-      ]),
-    );
+    const expected = [`buffer:${editor.getBuffer().getId()}`, "syntax"];
+    assert.ok(saved.some((item) => isDeepStrictEqual(item, expected)));
     registry.destroy();
     registry = new SymbolRegistry(storage);
     registry.addDocumentProviders(syntax, semantic);
@@ -284,12 +280,8 @@ describe("document source routing", () => {
 
     assert.deepEqual(choices, ["syntax", "semantic"]);
     assert.equal(registry.choiceFor(editor), "semantic");
-    assert.ok(
-      ((items, expected) => items.some((item) => isDeepStrictEqual(item, expected)))(
-        storage.get("documentSources"),
-        [`buffer:${editor.getBuffer().getId()}`, "semantic"],
-      ),
-    );
+    const expected = [`buffer:${editor.getBuffer().getId()}`, "semantic"];
+    assert.ok(storage.get("documentSources").some((item) => isDeepStrictEqual(item, expected)));
   });
 
   it("keeps an incoming project choice when an outgoing choice finishes saving", async (t) => {
