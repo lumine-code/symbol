@@ -2,8 +2,7 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
 const { createRequire } = require("node:module");
-const fs = require("@lumine-code/fs-plus");
-const temp = require("@lumine-code/fs-temp");
+const fs = require("node:fs");
 const { Icon } = require("lumine");
 let SymbolListView;
 
@@ -91,11 +90,16 @@ describe("symbol", () => {
   }
 
   beforeEach(async () => {
-    lumine.project.setPaths([temp.mkdirSync("other-dir-"), temp.mkdirSync("symbol-spec-")]);
+    lumine.project.setPaths([
+      globalThis.createTempDirectory("other-dir-"),
+      globalThis.createTempDirectory("symbol-spec-"),
+    ]);
 
     directory = lumine.project.getDirectories()[1];
 
-    fs.copySync(path.join(__dirname, "../fixtures", "js"), lumine.project.getPaths()[1]);
+    fs.cpSync(path.join(__dirname, "../fixtures", "js"), lumine.project.getPaths()[1], {
+      recursive: true,
+    });
 
     lumine.config.set("symbol.showProviderNames", false);
     lumine.config.set("symbol.showIcons", false);
@@ -1002,7 +1006,7 @@ describe("symbol", () => {
 
     describe("when selecting a tag", () => {
       describe("when the file doesn't exist", () => {
-        beforeEach(async () => fs.removeSync(directory.resolve("tagged.js")));
+        beforeEach(() => fs.rmSync(directory.resolve("tagged.js"), { force: true }));
 
         it("doesn't open the editor", async (testContext) => {
           registerProvider(TaggedProvider);

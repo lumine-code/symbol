@@ -1,7 +1,7 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
-const fs = require("@lumine-code/fs-plus");
+const fs = require("node:fs");
 const { CompositeDisposable } = require("lumine");
 
 describe("symbol file opening actions", () => {
@@ -233,7 +233,8 @@ describe("symbol file opening actions", () => {
       getTitle: () => "Cell",
     };
     leases.add(lumine.workspace.addOpener((value) => (value === uri ? viewer : undefined)));
-    const stat = t.mock.method(fs, "isFileSync");
+    const stat = t.mock.method(fs, "statSync");
+    const asyncStat = t.mock.method(fs.promises, "stat");
     await view.updateView({ items: [virtual] });
     assert.equal(
       (await view.selectList.runAction("symbol:open-selected-with")).status,
@@ -242,18 +243,16 @@ describe("symbol file opening actions", () => {
     assert.equal((await view.selectList.confirmSelection()).status, "success");
     assert.equal(pane.getActiveItem(), viewer);
     assert.equal(
-      globalThis.callArgs(stat).some(([value]) => value === uri),
+      [...globalThis.callArgs(stat), ...globalThis.callArgs(asyncStat)].some(
+        ([value]) => value === uri,
+      ),
       false,
     );
   });
 
   it("describes file actions without consulting the filesystem", async (t) => {
-    const stat = t.mock.method(fs, "isFileSync", () => {
-      throw new Error("Unexpected presentation stat");
-    });
-    const asyncStat = t.mock.method(require("node:fs").promises, "stat", () => {
-      throw new Error("Unexpected presentation stat");
-    });
+    const stat = t.mock.method(fs, "statSync");
+    const asyncStat = t.mock.method(fs.promises, "stat");
     assert.equal(view.fileTarget(tag).path, filename);
     for (const command of [
       "symbol:open-selected-with",
@@ -264,6 +263,20 @@ describe("symbol file opening actions", () => {
     }
     assert.equal(stat.mock.callCount(), 0);
     assert.equal(asyncStat.mock.callCount(), 0);
+  });
+
+  it("does not open a symbol when its request is cancelled during the file check", async (t) => {
+    const pending = Promise.withResolvers();
+    const file = { ...tag, file: path.basename(filename), directory: path.dirname(filename) };
+    const stat = t.mock.method(fs.promises, "stat", () => pending.promise);
+    const open = t.mock.method(view, "openTag", async () => true);
+    const controller = new AbortController();
+    const result = view.openSelectedSymbol(file, { signal: controller.signal });
+    assert.equal(stat.mock.calls[0].arguments[0], filename);
+    controller.abort();
+    pending.resolve({ isFile: () => true });
+    assert.equal(await result, false);
+    assert.equal(open.mock.callCount(), 0);
   });
 
   it("validates the current file only when an action is executed", async (t) => {

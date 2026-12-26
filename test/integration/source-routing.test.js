@@ -180,7 +180,7 @@ describe("document source routing", () => {
 
   it("keeps a source choice when an unsaved buffer acquires a file URI", async () => {
     await registry.setDocumentSource(editor, "syntax");
-    const directory = require("@lumine-code/fs-temp").mkdirSync("symbol-source-save-");
+    const directory = globalThis.createTempDirectory("symbol-source-save-");
     editor.getBuffer().setPath(require("node:path").join(directory, "saved.txt"));
     assert.equal(registry.getDocumentSourceState(editor).sourceId, "syntax");
     await conditionPromise(() =>

@@ -2,7 +2,6 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
 const { Emitter, Point, Range } = require("lumine");
-const temp = require("@lumine-code/fs-temp");
 
 const ProviderBroker = require("../../lib/provider-broker");
 
@@ -937,7 +936,9 @@ describe("symbol registry", () => {
 
     let events = [];
     registry.onDidInvalidateFileSymbols((bundle) => events.push(bundle));
-    await editor.saveAs(path.join(temp.mkdirSync("symbol-registry-"), "sample.txt"));
+    await editor.saveAs(
+      path.join(globalThis.createTempDirectory("symbol-registry-"), "sample.txt"),
+    );
 
     assert.equal(registry.peekFileSymbols(editor), null);
     assert.ok(events.length > 0);

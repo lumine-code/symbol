@@ -1,7 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
-const temp = require("@lumine-code/fs-temp");
 const { Emitter, Range } = require("lumine");
 const Registry = require("../../lib/registry");
 
@@ -27,7 +26,7 @@ describe("separate symbol provider roles", () => {
 
   let registry, editor, root;
   beforeEach(async () => {
-    root = temp.mkdirSync("symbol-roles-");
+    root = globalThis.createTempDirectory("symbol-roles-");
     lumine.project.setPaths([root]);
     lumine.config.set("symbol.providerTimeout", 100);
     lumine.config.set("symbol.preferCertainProviders", []);
