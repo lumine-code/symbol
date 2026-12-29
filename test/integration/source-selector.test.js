@@ -188,6 +188,59 @@ describe("document symbol source selector", () => {
     assert.equal(registry.getFileSymbols.mock.callCount(), 0);
   });
 
+  it("requests a cold editor source when the tile returns after a tab switch", async () => {
+    statusView = new SourceStatusView(statusBar, registry, () => {});
+    await render();
+    lumine.config.set("symbol.showStatusBarItem", false);
+    registry.getFileSymbols.mock.resetCalls();
+    const other = await lumine.workspace.open();
+    try {
+      registry.setState(other, { mode: "auto", sourceId: null, source: null, status: "idle" });
+      await render();
+      assert.equal(registry.getFileSymbols.mock.callCount(), 0);
+      lumine.config.set("symbol.showStatusBarItem", true);
+      await render();
+      assert.equal(registry.getFileSymbols.mock.callCount(), 1);
+      assert.equal(registry.getFileSymbols.mock.calls[0].arguments[0], other);
+      registry.setState(other, { mode: "auto", source: languageServer, status: "ready" });
+      await render();
+      assert.equal(statusView.button.textContent, "LS");
+      assert.equal(statusView.element.style.display, "");
+    } finally {
+      other.destroy();
+    }
+  });
+
+  it("keeps the existing label and attributes while equivalent source states arrive", async () => {
+    statusView = new SourceStatusView(statusBar, registry, () => {});
+    await render();
+    const writes = [];
+    const observer = new MutationObserver((records) => writes.push(...records));
+    observer.observe(statusView.element, { attributes: true, childList: true, subtree: true });
+    try {
+      for (let i = 0; i < 3; i++) {
+        registry.setState(editor, {
+          mode: "auto",
+          sourceId: null,
+          source: treeSitter,
+          status: "ready",
+        });
+        await render();
+      }
+      assert.equal(writes.length + observer.takeRecords().length, 0);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  it("uses a ready cached empty result without a second symbol request", async () => {
+    registry.peekFileSymbols = () => [];
+    statusView = new SourceStatusView(statusBar, registry, () => {});
+    await render();
+    assert.equal(statusView.button.textContent, "TS");
+    assert.equal(registry.getFileSymbols.mock.callCount(), 0);
+  });
+
   it("updates the short label and full tooltip after a source selection changes", async () => {
     statusView = new SourceStatusView(statusBar, registry, () => {});
     registry.setDocumentSource(editor, languageServer.id);
