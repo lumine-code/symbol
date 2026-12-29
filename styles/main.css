@@ -58,7 +58,24 @@
   --symbol-badge-background-color: hsl(from var(--ui-site-color-2) calc(h + 337.5) s l);
 }
 
-.badge-symbol-tag[class*="symbol-badge-variant-"] {
+.badge-symbol-tag:is(
+  .symbol-badge-variant-0,
+  .symbol-badge-variant-1,
+  .symbol-badge-variant-2,
+  .symbol-badge-variant-3,
+  .symbol-badge-variant-4,
+  .symbol-badge-variant-5,
+  .symbol-badge-variant-6,
+  .symbol-badge-variant-7,
+  .symbol-badge-variant-8,
+  .symbol-badge-variant-9,
+  .symbol-badge-variant-a,
+  .symbol-badge-variant-b,
+  .symbol-badge-variant-c,
+  .symbol-badge-variant-d,
+  .symbol-badge-variant-e,
+  .symbol-badge-variant-f
+) {
   background-color: var(--symbol-badge-background-color) !important;
   color: lch(
     from var(--symbol-badge-background-color) calc((49.44 - l) * infinity) 0 0 / 1

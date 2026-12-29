@@ -67,6 +67,23 @@ describe("Symbol category badge CSS roles", () => {
   });
   afterEach(() => stylesheet.dispose());
 
+  it("keeps ordinary badge colors for unrelated classes containing a variant name", () => {
+    const tag = badge("class");
+    container.appendChild(tag);
+    tag.style.setProperty("--symbol-badge-background-color", "rgb(20, 40, 60)");
+    const colors = () => {
+      const style = getComputedStyle(tag);
+      return [style.backgroundColor, style.color];
+    };
+    const ordinary = colors();
+    tag.classList.add("symbol-badge-variant-e-extra", "other-symbol-badge-variant-f");
+    assert.deepEqual(colors(), ordinary);
+    tag.classList.add("symbol-badge-variant-e");
+    assert.deepEqual(rgb(colors()[0]), [20, 40, 60]);
+    tag.classList.remove("symbol-badge-variant-e");
+    assert.deepEqual(colors(), ordinary);
+  });
+
   it("keeps sixteen distinct category hues with readable text on every final background", () => {
     const backgrounds = new Set();
     for (const badge of container.children) {
