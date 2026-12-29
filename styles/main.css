@@ -100,7 +100,6 @@ lumine-panel.modal.symbol {
     }
 
     .badge-container {
-      display: block;
       flex-grow: 0;
       display: flex;
       flex-direction: row;
